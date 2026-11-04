@@ -196,13 +196,20 @@ def build_periodic_poisson_matrix(nx: int, ny: int,
     north = ((j + 1) % ny) * nx + i
     south = ((j - 1) % ny) * nx + i
 
-    A = lil_matrix((n, n))
+    # Assemble via COO so that DUPLICATE (row, col) pairs are SUMMED on
+    # conversion to CSR.  This is essential on degenerate small grids where
+    # the +/-1 neighbour offsets collide modulo nx or ny (e.g. nx == 2 makes
+    # east == west): a direct `lil` assignment would silently drop the second
+    # contribution instead of accumulating it.  The diagonal entries are
+    # supplied explicitly; any collision contributions fold onto them.
+    rows = np.concatenate([k, k, k, k, k])
+    cols = np.concatenate([east, west, north, south, k])
     diag_val = -2.0 * (wx + wy)
-    for r, c, w in ((k, east, wx), (k, west, wx),
-                    (k, north, wy), (k, south, wy)):
-        sel = r != c                               # diagonal handled separately
-        A[r[sel], c[sel]] = w                      # unique pairs: direct set
-    A[np.arange(n), np.arange(n)] = diag_val
+    vals = np.concatenate([np.full(n, wx), np.full(n, wx),
+                           np.full(n, wy), np.full(n, wy),
+                           np.full(n, diag_val)])
+    from scipy.sparse import coo_matrix
+    A = coo_matrix((vals, (rows, cols)), shape=(n, n))
     return A.tocsr()
 
 
