@@ -17,12 +17,14 @@
 \usepackage{graphicx}
 \usepackage{xcolor}
 \usepackage{listings}
+\usepackage{natbib}
+% stmaryrd unavailable; define brackets manually
 \usepackage{hyperref}
 \usepackage{enumitem}
 \usepackage{caption}
-\usepackage{microtype}
+\usepackage[expansion=false]{microtype}
 \usepackage{fancyhdr}
-\usepackage{titling}
+
 
 \hypersetup{colorlinks=true, linkcolor=blue!60!black, citecolor=blue!60!black, urlcolor=blue!60!black}
 
@@ -61,6 +63,8 @@
 \renewcommand{\headrulewidth}{0.4pt}
 
 % --- macros ---------------------------------------------------------------------
+\newcommand{\llbracket}{[\![}
+\newcommand{\rrbracket}{]\!]}
 \newcommand{\divergence}{\bm{\nabla}\!\cdot}
 \newcommand{\grad}{\bm{\nabla}}
 \newcommand{\Lap}{\triangle}
