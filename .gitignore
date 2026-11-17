@@ -1,2 +1,5 @@
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.toc
 __pycache__/
-*.pyc
