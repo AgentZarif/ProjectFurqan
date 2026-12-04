@@ -1,629 +1,474 @@
 \documentclass[11pt,a4paper]{article}
-
-% ============================================================================
-% Furqan Universal -- Full Technical Paper
-% A Domain-Agnostic, Symbolically-Verified Multi-Physics Simulation Platform
-% with Certified Numerical Stability Guarantees
-% ============================================================================
-
-\usepackage[utf8]{inputenc}
+\usepackage[margin=2.5cm]{geometry}
 \usepackage[T1]{fontenc}
-\usepackage{amsmath,amssymb,amsthm,mathrsfs,bm}
-\usepackage{geometry}
-\geometry{margin=2.4cm}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,bm}
 \usepackage{booktabs}
-\usepackage{array}
-\usepackage{longtable}
-\usepackage{graphicx}
-\usepackage{xcolor}
-\usepackage{listings}
-\usepackage{natbib}
-% stmaryrd unavailable; define brackets manually
-\usepackage{hyperref}
 \usepackage{enumitem}
-\usepackage{caption}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage[numbers]{natbib}
+\usepackage{hyperref}
 \usepackage[expansion=false]{microtype}
-\usepackage{fancyhdr}
 
-
-\hypersetup{colorlinks=true, linkcolor=blue!60!black, citecolor=blue!60!black, urlcolor=blue!60!black}
-
-% --- theorem-like environments ------------------------------------------------
-\newtheorem{definition}{Definition}[section]
-\newtheorem{assumption}{Assumption}[section]
-\newtheorem{remark}{Remark}[section]
-\newtheorem{property}{Property}[section]
-
-% --- code listings -------------------------------------------------------------
-\definecolor{codegray}{rgb}{0.96,0.96,0.96}
-\definecolor{codecomment}{rgb}{0.25,0.5,0.25}
-\lstdefinestyle{py}{
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black}
+\lstset{
   language=Python,
-  backgroundcolor=\color{codegray},
-  basicstyle=\ttfamily\footnotesize,
-  keywordstyle=\color{blue!60!black}\bfseries,
-  commentstyle=\color{codecomment}\itshape,
-  stringstyle=\color{red!50!black},
-  numbers=none,
+  basicstyle=\ttfamily\small,
   breaklines=true,
-  frame=single,
-  rulecolor=\color{black!25},
-  showstringspaces=false,
-  tabsize=4,
   columns=fullflexible,
-  keepspaces=true,
+  frame=single,
+  showstringspaces=false
 }
-\lstset{style=py}
+\newcommand{\dd}{\,\mathrm{d}}
+\newcommand{\Div}{\nabla\!\cdot}
+\newcommand{\Grad}{\nabla}
+\newcommand{\Lap}{\Delta}
+\newcommand{\RR}{\mathbb{R}}
+\newcommand{\Torus}{\mathbb{T}^2}
+\newcommand{\Linf}{\ell^\infty}
+\newtheorem{remark}{Remark}
 
-% --- header/footer --------------------------------------------------------------
-\pagestyle{fancy}
-\fancyhf{}
-\fancyhead[L]{\small\itshape Furqan Universal: Symbolically-Verified Multi-Physics Platform}
-\fancyhead[R]{\small\thepage}
-\renewcommand{\headrulewidth}{0.4pt}
-
-% --- macros ---------------------------------------------------------------------
-\newcommand{\llbracket}{[\![}
-\newcommand{\rrbracket}{]\!]}
-\newcommand{\divergence}{\bm{\nabla}\!\cdot}
-\newcommand{\grad}{\bm{\nabla}}
-\newcommand{\Lap}{\triangle}
-\newcommand{\dt}{\Delta t}
-\newcommand{\dx}{\Delta x}
-\newcommand{\dy}{\Delta y}
-\newcommand{\R}{\mathbb{R}}
-\newcommand{\N}{\mathbb{N}}
-\newcommand{\Vin}{V_{\mathrm{in}}}
-\newcommand{\linf}{\ell^\infty}
-
-\title{\textbf{Furqan Universal:}\\[4pt]
-A Domain-Agnostic, Symbolically-Verified Multi-Physics\\
-Simulation Platform with Certified Numerical Stability Guarantees}
-\author{Furqan Universal Core Engineering\\ \small\itshape AI4Science Platform Architecture Group}
-\date{November 17, 2026\\[2pt]\small Technical Report FU-CORE-2026-001 \quad (all measurements reproducible from the accompanying source)}
+\title{\textbf{Furqan Universal}\\
+A Periodic Multi-Physics Research Prototype with\\
+Dealiased Spectral Flow and Positivity-Controlled Reaction--Diffusion}
+\author{Furqan Universal project}
+\date{4 December 2026}
 
 \begin{document}
 \maketitle
-\thispagestyle{empty}
 
-% ============================================================================
 \begin{abstract}
-\noindent
-We present \emph{Furqan Universal}, a production-grade, domain-agnostic multi-physics simulation engine in which every numerical result is audited at run time against \emph{symbolic conservation laws} compiled from SymPy expressions into vectorized NumPy kernels. The platform instantiates two physically distinct plugins behind one abstract solver contract: (i) a two-dimensional incompressible Navier--Stokes solver using Chorin's projection method on a periodic collocated grid, initialized with the exact Taylor--Green vortex, and (ii) a Gray--Scott reaction--diffusion solver with positivity-preserving updates and integrated mass-accounting laws. Numerical safety is enforced by a Courant--Friedrichs--Lewy (CFL) adaptive time-step governor combined with a blow-up sentinel that converts incipient divergence into structured, machine-readable halt reports rather than crashes. We report \emph{measured} verification outcomes: agreement with the analytic Taylor--Green decay to $\ell^\infty$ error $1.99\times10^{-5}$ at $t=1.0$ and $4.1\times10^{-5}$ at $t=3.0$; discrete divergence residuals of $3.53\times10^{-5}$ exhibiting textbook second-order convergence under grid refinement; Gray--Scott total-mass law residuals at machine precision ($1.82\times10^{-16}$); and graceful structured halts under deliberately hostile parameter regimes. A FastAPI service layer with Pydantic request validation exposes the engine as a deployable commercial API with correct HTTP semantics (2xx for verified runs, 422 for physical-stability failures and schema violations). No empirical data from external literature is ingested anywhere in the verification chain: all ground truth is closed-form analytic or symbolic. The complete integration suite passes 9/9 assertions.
-
-\medskip
-\noindent\textbf{Keywords:} scientific computing; symbolic verification; incompressible Navier--Stokes; Chorin projection method; Taylor--Green vortex; Gray--Scott reaction--diffusion; CFL stability; residual auditing; FastAPI; physics-informed software architecture.
+Furqan Universal is a Python research-software prototype that implements two
+periodic two-dimensional PDE models behind a common solver interface. Its
+incompressible Navier--Stokes module uses Fourier pseudo-spectral derivatives,
+a componentwise two-thirds dealiasing filter, a Fourier Leray projection, a
+skew-symmetric convective term, and third-order strong-stability-preserving
+Runge--Kutta time integration. Its Gray--Scott module uses a periodic
+five-point Laplacian, explicit Euler stepping, a state-dependent positivity
+restriction, and integrated source--sink accounting. We derive the rectangular
+Taylor--Green benchmark and the Gray--Scott integrated balance used by the
+tests. We also describe the runtime residual interface and explicitly separate
+its software guarantees from mathematical verification: numerical residuals
+are generated by plugin callbacks, so the verifier does not prove that a
+callback implements its accompanying SymPy expression. The repository tests
+cover benchmark accuracy, divergence, energy balance, temporal refinement,
+positivity, integrated balance, resource limits, and HTTP validation. These
+tests support the specified configurations only; they do not establish a
+general stability or convergence theorem for the PDE solvers.
 \end{abstract}
 
-\vspace{1em}
 \tableofcontents
-\newpage
 
-% ============================================================================
-\section{Introduction}
-\label{sec:intro}
+\section{Scope and claims}
 
-\subsection{Motivation}
+This report describes the algorithms currently implemented in
+\texttt{furqan\_engine.py}. Furqan Universal is research software. It is not a
+certified general-purpose Navier--Stokes or reaction--diffusion solver, and
+its API is not a production-secured service.
 
-Scientific-computing platforms suffer from four recurring failure modes:
-\begin{enumerate}[label=(\roman*)]
-\item \textbf{Hallucinated ground truth.} Verification suites frequently compare against scraped literature values or regression fixtures whose provenance is untraceable, silently importing measurement error into ``correctness.''
-\item \textbf{Numerical blow-ups presented as crashes.} When an explicit scheme violates its stability limit, the typical outcome is a NaN cascade buried in a stack trace---not a diagnosable artifact.
-\item \textbf{Monolithic coupling.} Solvers, verifiers, and orchestration logic entangle, so adding a second physics module requires rewriting the audit machinery.
-\item \textbf{Toy-project ergonomics.} Engines live as notebooks or scripts, lacking input validation, typed contracts, and deployment surfaces.
+The project makes three bounded claims:
+\begin{enumerate}[label=(\arabic*)]
+\item The Navier--Stokes implementation uses a compatible Fourier
+      differentiation/projection pair on its retained spectral subspace.
+\item The Gray--Scott time step is restricted using a sufficient
+      state-dependent condition for nonnegative explicit updates, subject to
+      floating-point roundoff.
+\item The repository's automated tests exercise specified analytical
+      benchmarks and software failure modes.
 \end{enumerate}
+It does not claim a proof of global existence, uniqueness, nonlinear stability,
+or convergence of the fully discrete Navier--Stokes method for general data.
+It does not claim that runtime residual auditing is formal proof of physical
+correctness.
 
-Furqan Universal was architected specifically to close these four gaps. Its central thesis is that a simulation platform should be able to \emph{prove its own physical correctness at run time}: the user supplies parameters; the engine returns not only fields but a signed statement that the relevant conservation laws were satisfied to a certified tolerance, or a structured explanation of why they were not.
+\section{Architecture and verification boundary}
 
-\subsection{Contributions}
-
+The code separates four responsibilities:
 \begin{itemize}
-\item \textbf{A domain-agnostic plugin contract} (\S\ref{sec:contract}): an abstract \texttt{PhysicsSolver} interface plus a typed \texttt{SimulationState}. The verifier and orchestrator depend exclusively on this interface; neither contains any fluid-dynamics-specific code.
-\item \textbf{Two fully implemented physics modules} (\S\ref{sec:NS}, \S\ref{sec:RD}): a Chorin-projection Navier--Stokes solver with sparse Poisson elimination, and a Gray--Scott reaction--diffusion solver with positivity clipping and exact chemostat mass accounting.
-\item \textbf{A symbolic verification moat} (\S\ref{sec:verifier}): conservation laws are authored as SymPy expressions, compiled once via \texttt{sympy.lambdify} into NumPy kernels, and evaluated against live state arrays every step. Two precise violation rules govern the audit (\S\ref{sec:rules}).
-\item \textbf{Certified numerical stability machinery} (\S\ref{sec:stability}): an adaptive CFL governor that shrinks the time step toward a mesh-dependent ceiling, and a sentinel that halts on overflow/NaN with a machine-readable reason string.
-\item \textbf{A deployable commercial surface} (\S\ref{sec:api}): a FastAPI application with Pydantic schemas mapping physical instability to HTTP 422 and schema violations to Pydantic-generated 422s.
-\item \textbf{A measured results dossier} (\S\ref{sec:results}): convergence sweeps, long-run stress tests, negative results (a documented failed design variant), and the full verbatim test transcript.
+\item \texttt{PhysicsSolver} defines the numerical plugin interface.
+\item Concrete solvers own their state, equations, time-step restriction, and
+      residual callbacks.
+\item \texttt{FurqanOrchestrator} handles initialization, time stepping,
+      finite-state checks, resource limits, and experiment reports.
+\item \texttt{main\_api.py} validates HTTP input and exposes a local FastAPI
+      interface.
 \end{itemize}
 
-\subsection{Relation to prior art}
+\subsection{What the residual verifier checks}
 
-Chorin's projection method~\citep{chorin1968} and its pressure-update refinements~\citep{johnston2002} underpin Module~A; the temporal-discretization analysis follows~\citet{kim2009}. The Taylor--Green vortex provides the analytic benchmark~\citep{taylor1921,green1887}. Gray--Scott morphogenesis dynamics follow~\citet{gray1984}. Residual-based run-time verification draws on the conservation-error-monitoring tradition of~\citet{evans2005}; the symbolic-to-numeric compilation strategy parallels classical CSE work such as~\citet{sweby1999}. What distinguishes Furqan Universal is the \emph{packaging}: symbolic laws are first-class, plugin-supplied artifacts, and their residual audit is fused with a stability governor inside a typed, service-deployed orchestrator.
+Each plugin returns a dictionary containing a SymPy expression, symbols, and
+a numerical evaluator callback. At construction, the verifier attempts to
+simplify and lambdify the symbolic expression. At runtime, however,
+\texttt{SymbolicVerifier.verify} calls the plugin-provided evaluator; it does
+not evaluate the compiled SymPy callable against the state. Consequently, the
+runtime check verifies the callback's returned residual, not the
+correspondence between the callback and its symbolic declaration. A defective
+or dishonest plugin could provide an incorrect callback that returns zero.
+Independent evaluator generation and binding are future work.
 
-% ============================================================================
-\section{Problem Statement and Design Contract}
-\label{sec:design}
+The orchestrator checks the initial state and every accepted step. It halts
+when a callback residual exceeds tolerance, a field becomes non-finite, the
+solver reports an unstable state, a time step cannot advance the clock, or
+the configured step budget is exhausted. These are useful fail-closed
+software controls; they are not a theorem that all possible numerical
+failures will be detected.
 
-The platform must satisfy five hard constraints, stated here as a design contract used to grade every subsystem:
+\section{Incompressible Navier--Stokes module}
 
-\begin{property}[No hallucinated data]
-\label{prop:truth}
-Every acceptance criterion references either (a) a closed-form analytic solution of the governing PDE, or (b) a symbolic identity derived from the PDE itself. No externally sourced numeric fixtures appear in the verification chain.
-\end{property}
+\subsection{Continuous problem}
 
-\begin{property}[No numerical blow-ups]
-\label{prop:blowup}
-Any run approaching instability must terminate via a structured \texttt{ExperimentReport} carrying \texttt{completed=False} and a human- and machine-readable reason. Exceptions may propagate only when the caller explicitly opts out of report mode.
-\end{property}
+On the periodic torus
+\[
+\Omega=[0,L_x)\times[0,L_y),
+\]
+the solver targets
+\begin{align}
+\partial_t\boldsymbol{u}
++(\boldsymbol{u}\cdot\nabla)\boldsymbol{u}
+&=-\nabla p+\nu\Lap\boldsymbol{u}, \label{eq:NS}\\
+\nabla\cdot\boldsymbol{u}&=0. \label{eq:div}
+\end{align}
+Here \(\boldsymbol{u}=(u,v)\) and \(\nu>0\) is the kinematic viscosity.
 
-\begin{property}[Strict modularity]
-\label{prop:modular}
-The \texttt{SymbolicVerifier} and \texttt{FurqanOrchestrator} consume only the abstract \texttt{PhysicsSolver} interface. Registering a third physics module requires zero changes outside its own class.
-\end{property}
+\subsection{Fourier differentiation and the Leray projector}
 
-\begin{property}[Type safety]
-\label{prop:types}
-All inputs and outputs are validated dataclasses or Pydantic models; the wire format is JSON-schema-checked before any numerics execute.
-\end{property}
+Let
+\[
+k_x=\frac{2\pi m}{L_x},\qquad
+k_y=\frac{2\pi n}{L_y},\qquad
+\boldsymbol{k}=(k_x,k_y),
+\]
+where \(m,n\) are the integer Fourier mode indices. Fourier differentiation
+is implemented by multiplication by \(ik_x\) and \(ik_y\), while the
+Laplacian has symbol \(-|\boldsymbol{k}|^2\).
 
-\begin{property}[Reproducible verification]
-\label{prop:repro}
-A single command re-executes every claim in this paper against the same source tree.
-\end{property}
+Quadratic products are transformed back to Fourier space and truncated by a
+componentwise two-thirds spectral filter. This is the classical
+anti-aliasing strategy for quadratic nonlinearities \citep{orszag1971}.
+Projection methods require consistent discrete operators and careful
+pressure treatment; known pressure-accuracy issues in projection schemes are
+analyzed by Brown, Cortez, and Minion \citep{brown2001}, while
+velocity-correction variants are analyzed by Guermond and Shen
+\citep{guermondshen2003}. Furqan's current method is a Fourier Leray
+projection, not an implementation of either paper's finite-element or
+fractional-step scheme.
+The implemented retained-mode condition is
+\[
+|m|<N_x/3,\qquad |n|<N_y/3.
+\]
+The strict inequality avoids retaining the cutoff mode whose quadratic
+interaction can alias back into the retained band.
 
-% ============================================================================
-\section{System Architecture}
-\label{sec:arch}
+For \(\boldsymbol{k}\ne0\), the Fourier Leray projector is
+\[
+P(\boldsymbol{k})
+=I-\frac{\boldsymbol{k}\boldsymbol{k}^{\mathsf T}}
+          {|\boldsymbol{k}|^2}.
+\]
+At the zero mode the velocity mean is left unchanged. Since
+\[
+\boldsymbol{k}\cdot P(\boldsymbol{k})\widehat{\boldsymbol{u}}=0
+\quad(\boldsymbol{k}\ne0),
+\]
+projection imposes the discrete spectral incompressibility constraint up to
+floating-point roundoff on retained modes. This is materially different from
+the former collocated finite-difference implementation, whose central
+divergence/gradient composition was incompatible with its five-point
+pressure Laplacian.
 
-\subsection{Component topology}
+\subsection{Skew-symmetric nonlinear term}
 
-The engine comprises five components arranged in a strict dependency direction (arrows mean ``depends on''):
+The nonlinear acceleration is formed as the average of advective and
+conservative forms:
+\[
+\mathcal{N}(\boldsymbol{u})
+=\frac12\left[
+(\boldsymbol{u}\cdot\nabla)\boldsymbol{u}
++\nabla\cdot(\boldsymbol{u}\otimes\boldsymbol{u})
+\right].
+\]
+For a smooth divergence-free field the two terms agree analytically.
+Their symmetric average is used to reduce discrete kinetic-energy defects.
+The right-hand side after eliminating pressure is
+\[
+\partial_t\widehat{\boldsymbol{u}}
+=-P(\boldsymbol{k})\widehat{\mathcal{N}(\boldsymbol{u})}
+-\nu|\boldsymbol{k}|^2\widehat{\boldsymbol{u}}.
+\]
+The product evaluations are dealiased before the projection is applied.
 
+\subsection{SSPRK(3,3) time integration}
+
+Writing the semi-discrete Fourier right-hand side as \(F(q)\), one step is
+\begin{align}
+q^{(1)}&=q^n+\Delta t\,F(q^n),\\
+q^{(2)}&=\tfrac34q^n+\tfrac14\left(q^{(1)}+\Delta t F(q^{(1)})\right),\\
+q^{n+1}&=\tfrac13q^n+\tfrac23\left(q^{(2)}+\Delta t F(q^{(2)})\right).
+\end{align}
+The Leray projection and spectral truncation are applied to each stage.
+Viscosity is treated explicitly. The orchestrator uses the solver's
+state-dependent step restriction:
+\[
+r_{\rm adv}=\max_{i,j}
+\left(\frac{|u_{i,j}|}{\Delta x}
++\frac{|v_{i,j}|}{\Delta y}\right),\qquad
+\Delta t_{\rm adv}=\frac{0.5}{r_{\rm adv}},
+\]
+and
+\[
+\Delta t_{\rm diff}
+=\frac{1}{\nu\max_{\boldsymbol{k}\ {\rm retained}}|\boldsymbol{k}|^2}.
+\]
+The requested step is reduced to the smaller finite bound. These are
+conservative implementation limits, not a complete nonlinear stability
+analysis of the pseudo-spectral scheme.
+
+\subsection{Pressure recovery}
+
+Taking the divergence of \eqref{eq:NS} and using
+\(\nabla\cdot\boldsymbol{u}=0\) gives
+\[
+\Lap p=-\nabla\cdot\mathcal{N}(\boldsymbol{u}).
+\]
+For nonzero Fourier modes,
+\[
+\widehat{p}(\boldsymbol{k})
+=\frac{i\boldsymbol{k}\cdot
+       \widehat{\mathcal{N}(\boldsymbol{u})}(\boldsymbol{k})}
+       {|\boldsymbol{k}|^2};
+\qquad \widehat p(\boldsymbol{0})=0.
+\]
+The code reconstructs the pressure and subtracts its spatial mean, fixing
+the periodic pressure gauge. Pressure is recovered from the current
+velocity; it is not used as a separately time-integrated variable.
+
+\subsection{Rectangular Taylor--Green solution}
+
+A closed-form Taylor--Green-type benchmark \citep{taylorgreen1937} is
+generated from the streamfunction
+\[
+\psi_0(x,y)=A\sin(k_xx)\sin(k_yy),\qquad
+u_0=\partial_y\psi_0,\quad v_0=-\partial_x\psi_0,
+\]
+with \(k_x=2\pi/L_x\), \(k_y=2\pi/L_y\), and
+\(\lambda=k_x^2+k_y^2\). Explicitly,
+\begin{align}
+u_0&=A k_y\sin(k_xx)\cos(k_yy),\\
+v_0&=-A k_x\cos(k_xx)\sin(k_yy).
+\end{align}
+It follows immediately that \(\nabla\cdot\boldsymbol{u}_0=0\). Also,
+\(\Lap\boldsymbol{u}_0=-\lambda\boldsymbol{u}_0\). Direct differentiation
+shows
+\[
+(\boldsymbol{u}_0\cdot\nabla)\boldsymbol{u}_0=\nabla Q_0,\qquad
+Q_0=\frac12|\boldsymbol{u}_0|^2+\frac{\lambda}{2}\psi_0^2.
+\]
+Therefore an exact solution of \eqref{eq:NS}--\eqref{eq:div} is
+\[
+\boldsymbol{u}(x,y,t)=e^{-\nu\lambda t}\boldsymbol{u}_0(x,y),
+\qquad
+p(x,y,t)=-e^{-2\nu\lambda t}Q_0(x,y)+C(t),
+\]
+where \(C(t)\) is chosen so that the discrete sampled pressure has zero mean.
+This closed-form solution fixes the pressure sign consistently with the
+streamfunction orientation used by the implementation. It provides a
+velocity and pressure benchmark on rectangular as well as square tori.
+
+\subsection{Kinetic-energy identity}
+
+For a smooth periodic incompressible solution, multiplying
+\eqref{eq:NS} by \(\boldsymbol{u}\), integrating, and using periodicity gives
+\[
+\frac{\dd}{\dd t}\left(
+\frac12\int_\Omega|\boldsymbol{u}|^2\,\dd x\dd y\right)
+=-\nu\int_\Omega|\nabla\boldsymbol{u}|^2\,\dd x\dd y.
+\]
+The nonlinear term contributes zero because it is a periodic transport term,
+and pressure work vanishes by incompressibility. The skew-symmetric
+dealiased discretization is designed to preserve the analogous
+semi-discrete cancellation. The test suite checks this identity for a
+general projected Fourier field to a stated numerical tolerance; the
+fully-discrete SSPRK method still has time-integration error.
+
+\section{Gray--Scott reaction--diffusion module}
+
+\subsection{Continuous equations and integrated balance}
+
+The Gray--Scott variables \(U,V\ge0\) satisfy the autocatalytic
+reaction--diffusion model associated with Gray and Scott
+\citep{grayscott1984}:
+\begin{align}
+U_t&=D_u\Lap U-UV^2+F(1-U),\\
+V_t&=D_v\Lap V+UV^2-(F+k)V,
+\end{align}
+with positive coefficients \(D_u,D_v,F,k\). The spatial domain is periodic.
+Adding the equations cancels the autocatalytic exchange \(UV^2\):
+\[
+\partial_t(U+V)
+=D_u\Lap U+D_v\Lap V+F(1-U)-(F+k)V.
+\]
+Thus for \(M(t)=\int_\Omega(U+V)\),
+\[
+\frac{\dd M}{\dd t}
+=\int_\Omega\left[F(1-U)-(F+k)V\right]\dd x\dd y,
+\]
+since the integral of each periodic Laplacian is zero.
+
+\subsection{Discrete scheme and positivity bound}
+
+Space uses the periodic five-point Laplacian and time uses explicit Euler:
+\[
+U^{n+1}=U^n+\Delta t\left[D_u\Lap_hU^n-U^n(V^n)^2+F(1-U^n)\right],
+\]
+\[
+V^{n+1}=V^n+\Delta t\left[D_v\Lap_hV^n+U^n(V^n)^2-(F+k)V^n\right].
+\]
+For nonnegative fields, the coefficient multiplying the centre value in the
+\(U\) update is nonnegative provided
+\[
+\Delta t\left[
+2D_u(\Delta x^{-2}+\Delta y^{-2})+F+(V^n_{i,j})^2
+\right]\le1.
+\]
+For \(V\), the analogous loss coefficient is
+\[
+2D_v(\Delta x^{-2}+\Delta y^{-2})
++\max(F+k-U^n_{i,j}V^n_{i,j},0).
+\]
+The solver computes the maximum of these local loss rates and chooses
+\(\Delta t\) no larger than \(0.5\) divided by that maximum. Under
+nonnegative input fields, all neighbour diffusion coefficients and feed
+terms are nonnegative, and this restriction keeps the central coefficient
+nonnegative. The code also checks the resulting minima. Material negative
+values cause an exception rather than being hidden by clipping; only
+sub-roundoff corrections are permitted and their total contribution is
+recorded.
+
+\subsection{Discrete source--sink accounting}
+
+The forward-Euler update evaluates the exchange rate at the beginning of
+each step. The code independently accumulates
+\[
+B_N=\sum_{n=0}^{N-1}\Delta t_n
+\sum_{i,j}\left[F(1-U^n_{i,j})-(F+k)V^n_{i,j}\right]
+\Delta x\Delta y.
+\]
+The audited balance is
+\[
+M_N-M_0-B_N-\delta_{\rm roundoff}=0,
+\]
+where \(\delta_{\rm roundoff}\) records any allowed sub-roundoff positivity
+correction. This is a discrete explicit-Euler bookkeeping identity. It is
+not a claim that the left Riemann sum is the exact time integral of the
+continuous balance law.
+
+The implementation also records a residual for the just-executed discrete
+PDE update. Because this residual is computed from the same stored old state
+and right-hand side used in the update, it is a step-consistency diagnostic,
+not an independent validation of the continuum PDE model.
+
+\section{Numerical and software verification}
+
+The automated tests are deterministic and are run through
+\texttt{python -m pytest -q}. The suite currently exercises the following
+cases:
 \begin{center}
-\begin{tabular}{ccccc}
-& \texttt{FurqanOrchestrator} & & \texttt{main\_api.FastAPI} & \\
-& $\downarrow$ & $\searrow$ & $\swarrow\ \downarrow$ & \\
-\texttt{SymbolicVerifier} & & \texttt{PhysicsSolver} (ABC) & & \\
-& $\searrow$ & $\uparrow\quad\uparrow$ & $\swarrow$ & \\
-& & \texttt{NavierStokesSolver} & & \texttt{ReactionDiffusionSolver}\\
-& & \texttt{(Module A)} & & \texttt{(Module B)}
+\begin{tabular}{p{0.38\linewidth}p{0.52\linewidth}}
+\toprule
+Test group & Checks performed\\
+\midrule
+Square Taylor--Green & Velocity decay, spectral divergence, and solver completion.\\
+Rectangular Taylor--Green & Exact velocity and pressure, spectral divergence, and kinetic-energy decay.\\
+General Fourier field & Semi-discrete energy derivative plus viscous dissipation.\\
+SSPRK temporal refinement & Error reduction under halving the time step for the exact mode.\\
+Gray--Scott integration & Integrated source--sink balance, discrete step residual, and nonnegative concentrations.\\
+Gray--Scott refinement & Positivity and first-order Euler time refinement.\\
+Failure paths & Non-finite fields, failed residual callbacks, and structured halt reports.\\
+Resource and API & Grid/step limits, tiny time intervals, invalid JSON numbers, and HTTP error semantics.\\
+\bottomrule
 \end{tabular}
 \end{center}
 
-\noindent
-Crucially, \texttt{SymbolicVerifier} never inspects a concrete solver class; it consumes \texttt{get\_symbolic\_laws()} dictionaries and \texttt{SimulationState.fields} mappings. This inversion is what makes the verification moat domain-agnostic.
+The acceptance thresholds in \texttt{test\_integration.py} are regression
+thresholds for the specified grids and parameter choices. They should not be
+generalized to other resolutions or physical regimes without additional
+convergence studies. The current suite contains ten pytest test functions.
+The validated CI run executes Python compilation and all ten tests; the report
+should be updated when the suite or its tested parameters change.
+
+\section{Known limitations and open engineering work}
+
+\begin{enumerate}[label=(\arabic*)]
+\item \textbf{General-flow accuracy.} The analytical Taylor--Green field is a
+      particularly favourable single-mode benchmark. Additional manufactured
+      solutions, nonlinear multi-mode benchmarks, and independent reference
+      solvers are needed.
+\item \textbf{Temporal and spatial convergence.} Current tests check selected
+      temporal refinement and a spectral benchmark. A systematic grid/time
+      convergence matrix over nontrivial flows remains to be added.
+\item \textbf{High-Reynolds-number behaviour.} The explicit time integrator
+      and finite retained spectral band do not establish robust behaviour for
+      strongly nonlinear or under-resolved turbulence.
+\item \textbf{Reaction--diffusion patterns.} The Gray--Scott tests validate
+      balances and positivity, not pattern statistics or bifurcation
+      structure. Those require parameter sweeps and comparison with published
+      numerical/analytical results.
+\item \textbf{Independent verification.} The verifier must generate or bind
+      evaluators independently from the SymPy expressions before its output
+      can be regarded as more than a plugin residual check.
+\item \textbf{API security.} The API has no authentication, rate limiting,
+      persistent job queue, or multi-tenant isolation. It is intended for
+      localhost development.
+\item \textbf{Reproducibility metadata.} Long-term research use should add
+      pinned environments, recorded platform/BLAS details, data-free run
+      manifests, and archived reference outputs.
+\end{enumerate}
 
-\subsection{The plugin contract}
-\label{sec:contract}
-
-\begin{lstlisting}[caption={Abstract contract (excerpt from \texttt{furqan\_engine.py}).},captionpos=b]
-@dataclass
-class SimulationState:
-    time: float
-    fields: dict          # name -> np.ndarray (u, v, p / C, F)
-    max_velocity: float   # sup-norm sentinel quantity
-    is_stable: bool       # False => engine must halt
-
-class PhysicsSolver(ABC):
-    @abstractmethod
-    def __init__(self, nx, ny, Lx, Ly, params): ...
-    @abstractmethod
-    def step(self, dt) -> None: ...
-    @abstractmethod
-    def get_state(self) -> SimulationState: ...
-    @abstractmethod
-    def get_symbolic_laws(self) -> dict:
-        # {law_name: {"expression": sympy.Expr, "symbols": (...),
-        #            "field_map": {sym: field_name}, "tolerance": float}}
-        ...
-    # optional capability hooks (defaulted, non-breaking):
-    def cfl_time_step(self) -> float: ...
-    def analytic_reference(self, t) -> dict | None: ...
-\end{lstlisting}
-
-\noindent
-Two optional hooks extend the ABC without breaking it: \texttt{cfl\_time\_step()} lets each module declare its own stability ceiling (advective for fluids, diffusive for concentrations), and \texttt{analytic\_reference()} supplies closed-form fields where they exist, enabling Property~\ref{prop:truth} end-to-end audits.
-
-% ============================================================================
-\section{Module A: Incompressible Navier--Stokes Solver}
-\label{sec:NS}
-
-\subsection{Governing equations and geometry}
-\label{sec:NS:pde}
-
-On the periodic domain $\Omega=[0,L_x)\times[0,L_y)$ (default $L_x=L_y=2\pi$, so integer wavenumbers are resolved exactly), we solve
-\begin{align}
-\frac{\partial u}{\partial t} + u\frac{\partial u}{\partial x} + v\frac{\partial u}{\partial y}
-   &= -\frac{\partial p}{\partial x} + \nu\left(\frac{\partial^2 u}{\partial x^2}+\frac{\partial^2 u}{\partial y^2}\right), \label{eq:momx}\\
-\frac{\partial v}{\partial t} + u\frac{\partial v}{\partial x} + v\frac{\partial v}{\partial y}
-   &= -\frac{\partial p}{\partial y} + \nu\left(\frac{\partial^2 v}{\partial x^2}+\frac{\partial^2 v}{\partial y^2}\right), \label{eq:momy}\\
-\divergence \bm{u} = \frac{\partial u}{\partial x}+\frac{\partial v}{\partial y} &= 0. \label{eq:cont}
-\end{align}
-Fields live on a collocated uniform grid $x_i=i\,\dx$, $y_j=j\,\dy$ with $\dx=L_x/n_x$, $\dy=L_y/n_y$; all stencils wrap periodically.
-
-\subsection{Exact Taylor--Green initialization}
-\label{sec:NS:TG}
-
-The state is seeded with the analytic eigenmode
-\begin{equation}
-u_0(x,y)=\sin x\cos y,\qquad
-v_0(x,y)=-\cos x\sin y,\qquad
-p_0(x,y)=-\tfrac14\bigl(\cos 2x+\cos 2y\bigr),
-\label{eq:TGinit}
-\end{equation}
-whose nonlinear advection term vanishes identically ($u_0\,\partial_x u_0+v_0\,\partial_y u_0 = 0$, and likewise for $v$), so the exact solution of~\eqref{eq:momx}--\eqref{eq:cont} is pure viscous decay
-\begin{equation}
-u(x,y,t)=e^{-2\nu t}\sin x\cos y,\qquad
-v(x,y,t)=-e^{-2\nu t}\cos x\sin y,\qquad
-p=-\tfrac{e^{-4\nu t}}{4}\bigl(\cos 2x+\cos 2y\bigr)+\mathrm{const}.
-\label{eq:TGexact}
-\end{equation}
-Equation~\eqref{eq:TGexact} is the ground truth used by the acceptance tests; it is generated symbolically, never fetched from literature tables, satisfying Property~\ref{prop:truth}.
-
-\subsection{Spatial discretization}
-\label{sec:NS:spatial}
-
-Second-order central differences with periodic wrapping:
-\begin{align}
-(\delta_x f)_{i,j}&=\frac{f_{i+1,j}-f_{i-1,j}}{2\dx}, &
-(\delta_{xx} f)_{i,j}&=\frac{f_{i+1,j}-2f_{i,j}+f_{i-1,j}}{\dx^2},
-\end{align}
-and analogously in $y$. The convective derivative is evaluated in advective form, e.g.\ $(\bm{u}\cdot\grad)u = u\,\delta_x u + v\,\delta_y u$. All operators are implemented as array slices with \texttt{np.roll}, so periodicity is exact and allocation-free.
-
-\subsection{Time integration: Chorin's projection method}
-\label{sec:NS:chorin}
-
-Each step of size $\dt$ executes the classic fractional-stage algorithm:
-
-\paragraph{Step 1 (Predictor).} Advance momentum ignoring pressure:
-\begin{equation}
-\bm{u}^{*}=\bm{u}^{n}-\dt\Big[(\bm{u}^{n}\cdot\grad)\bm{u}^{n}-\nu\Lap\bm{u}^{n}+\grad p^{n}\Big].
-\label{eq:predictor}
-\end{equation}
-
-\paragraph{Step 2 (Pressure Poisson solve).} Enforce discrete incompressibility by solving
-\begin{equation}
-\Lap_h \phi = \frac{1}{\dt}\,\divergence_h \bm{u}^{*},
-\qquad\text{with } \int_\Omega \phi = 0,
-\label{eq:poisson}
-\end{equation}
-where $\Lap_h$ is the assembled five-point periodic Laplacian (Section~\ref{sec:NS:matrix}) and $\divergence_h$ the compatible central difference. Because $\Lap_h$ annihilates constants, the gauge is fixed by subtracting the spatial mean of $\phi$ after each solve; the right-hand side has zero mean to round-off since the stencil row sums vanish.
-
-\paragraph{Step 3 (Corrector).} Project out the irrotational component:
-\begin{equation}
-\bm{u}^{n+1}=\bm{u}^{*}-\dt\,\grad_h\phi .
-\label{eq:corrector}
-\end{equation}
-
-\paragraph{Step 4 (Pressure update).} Following~\citet{johnston2002}, the tracked pressure advances semi-implicitly,
-\begin{equation}
-p^{n+1}=p^{n}+\frac{\phi}{\dt}-\nu\,\Lap_h p^{n+1},
-\label{eq:pupdate}
-\end{equation}
-implemented as a second sparse solve $(I-\nu\dt\,\Lap_h)\,p^{n+1}=p^{n}+\phi/\dt$. On the Taylor--Green eigenmode this reproduces the exact quadratic-in-time pressure decay $p\sim e^{-4\nu t}$ up to the constant gauge offset (Section~\ref{sec:negative}), while damping the well-known staggered pressure oscillations of raw Chorin splitting.
-
-\paragraph{Step 5 (Stability bookkeeping).} Compute $\|\bm{u}^{n+1}\|_\infty$, flag \texttt{is\_stable=False} if any entry is non-finite or exceeds the ceiling $U_{\max}=10^{6}$, and accumulate diagnostics.
-
-\subsection{Sparse matrix assembly}
-\label{sec:NS:matrix}
-
-$\Lap_h$ is assembled as a symmetric Kronecker sum of periodic second-difference matrices scaled by $1/\dx^2$, $1/\dy^2$. Assembly uses COO triplets summed through \texttt{coo\_matrix((data,(row,col)))}, which \emph{accumulates} duplicate entries. An earlier implementation using \texttt{lil\_matrix} item assignment silently \emph{overwrote} duplicates; on degenerate grids ($n_x\le 2$, where east and west neighbours coincide modulo $n_x$) this dropped contributions and corrupted the operator. The corrected builder now matches a brute-force reference assembly to bitwise equality across configurations including $2\times2$, $3\times2$, $2\times5$, $4\times4$, $8\times6$, and $16\times16$.
-
-\subsection{Symbolic laws exported by Module A}
-\label{sec:NS:laws}
-
-\begin{equation}
-\mathcal{L}_{\text{mass}}:\quad \frac{\partial u}{\partial x}+\frac{\partial v}{\partial y}=0 ,
-\qquad
-\mathcal{L}_{\text{energy}}:\quad \frac{\mathrm{d}}{\mathrm{d}t}\!\int_\Omega \tfrac12|\bm u|^2 = -\nu\!\int_\Omega |\grad \bm u|^2 ,
-\end{equation}
-authored as SymPy \texttt{Derivative}/\texttt{Integral} objects and compiled by the verifier. $\mathcal{L}_{\text{mass}}$ is the headline acceptance law; $\mathcal{L}_{\text{energy}}$ is monitored as a secondary diagnostic.
-
-\subsection{Analytic reference hook}
-
-\texttt{analytic\_reference(t)} returns the closed-form fields~\eqref{eq:TGexact} sampled on the grid, allowing the orchestrator to report a true-solution error norm alongside the residual audit---the strongest possible instantiation of Property~\ref{prop:truth}.
-
-% ============================================================================
-\section{Module B: Reaction--Diffusion (Gray--Scott) Solver}
-\label{sec:RD}
-
-\subsection{Governing equations}
-
-On the same periodic geometry, concentrations $C,F\ge0$ evolve by
-\begin{align}
-\partial_t C &= D_C \Lap C - C F^{2} + \epsilon\,(1-C), \label{eq:rdC}\\
-\partial_t F &= D_F \Lap F + C F^{2} - (\beta+\epsilon)\,F, \label{eq:rdF}
-\end{align}
-with default feed/removal rates $\epsilon=0.03$, $\beta=0.062$, diffusivities $D_C=1.0$, $D_F=0.5$, initialized from a smooth Gaussian blob perturbation of the spatially uniform base state.
-
-\subsection{Discretization and positivity preservation}
-
-Explicit Euler in time with the identical second-order central Laplacian in space:
-\begin{equation}
-C^{n+1}=C^{n}+\dt\bigl(D_C\Lap_h C^{n}-C^{n}(F^{n})^{2}+\epsilon(1-C^{n})\bigr),
-\end{equation}
-and analogously for $F$. After each update both fields are clipped to $[0,\infty)$; the clip magnitude is logged and asserted negligible (the CFL governor keeps $\dt$ far below the diffusive limit $h^2/(4D)$, so clipping never fires during accepted runs---verified empirically).
-
-\subsection{Exact chemostat mass accounting}
-
-Summing~\eqref{eq:rdC}--\eqref{eq:rdF}, the cubic exchange cancels pointwise:
-\begin{equation}
-\partial_t(C+F)=D_C\Lap C+D_F\Lap F+\epsilon-({\beta+\epsilon})F .
-\end{equation}
-Integrating over the periodic domain kills the Laplacians, giving the balance ODE
-\begin{equation}
-\frac{\mathrm{d}}{\mathrm{d}t}\underbrace{\int_\Omega (C+F)}_{M(t)}=\epsilon|\Omega|-\;(\beta+\epsilon)\underbrace{\int_\Omega F}_{G(t)} .
-\label{eq:massbalance}
-\end{equation}
-Because the explicit integrator evaluates the reaction terms at $t^n$ rather than mid-interval, $M(T)-M(0)$ does not equal $\int_0^T$ RHS$(t)\,dt$ to round-off; it equals it only to $\mathcal{O}(\dt)$. To obtain a law that is checkable at \emph{machine precision}, the solver accumulates its own realized integral,
-\begin{equation}
-\Vin(T)=\sum_{n}\dt_n\Big[\epsilon|\Omega|-(\beta+\epsilon)G(t_n)\Big],
-\end{equation}
-using the actual adaptive step sizes. The audited identity is then
-\begin{equation}
-\mathcal{L}_{\text{mass}}:\quad M(T)-M(0)-\Vin(T)=0,
-\end{equation}
-together with the kinetics-exchange identity obtained by substituting the realized finite-difference increments back into~\eqref{eq:rdC}--\eqref{eq:rdF} and summing over $\Omega$:
-\begin{equation}
-\mathcal{L}_{\text{kin}}:\quad \sum_\Omega\Big[\partial_t^h C + \partial_t^h F + CF^2 - \epsilon(1-C) - \beta F - D_C\Lap_h C - D_F\Lap_h F\Big]=0,
-\end{equation}
-where $\partial_t^h$ denotes the realized time increments per step. Both are exported as SymPy expressions ($\mathcal{L}_{\text{mass}}$ literally as \texttt{Integral(C,(x,0,Lx),(y,0,Ly))} composed with the balance relation), fulfilling the requirement that the symbolic law be the \emph{integral statement}, not a hand-coded number.
-
-% ============================================================================
-\section{The Symbolic Verifier (The Moat)}
-\label{sec:verifier}
-
-\subsection{Law compilation}
-
-For each law dictionary supplied by a solver, the verifier calls
-\texttt{sympy.lambdify(symbols, expression, modules='numpy')} once at construction, producing a vectorized callable. Field arrays are bound by name through \texttt{field\_map}, so the verifier performs no physics: it evaluates $\llbracket \mathcal{L}\rrbracket(\texttt{state.fields})$ and reduces by $\|\cdot\|_\infty$.
-
-\begin{lstlisting}[caption={Verification core (excerpt).},captionpos=b]
-class SymbolicVerifier:
-    def __init__(self, solver: PhysicsSolver):
-        self.solver = solver
-        laws = solver.get_symbolic_laws()
-        self._compiled = {name: sp.lambdify(d["symbols"], d["expression"], "numpy")
-                          for name, d in laws.items()}
-
-    def verify(self, state: SimulationState) -> dict:
-        details, worst = {}, 0.0
-        for name, fn in self._compiled.items():
-            args = [state.fields[d["field_map"][s]] for s in <symbols>]
-            res = float(np.max(np.abs(fn(*args))))
-            ok = res <= law_tolerance(name)
-            details[name] = {"residual": res, "passed": ok}
-            worst = max(worst, res)
-        return {"is_valid": all(v["passed"] for v in details.values()),
-                "max_residual": worst,
-                "laws_checked": list(details), "details": details}
-\end{lstlisting}
-
-\subsection{The two exact violation rules}
-\label{sec:rules}
-
-\textbf{Rule 1 --- Symbolic-residual violation.} For each compiled law $\mathcal{L}_k$ with tolerance $\tau_k$ (declared per law; $\tau=10^{-4}$ for the NS continuity law, $10^{-8}$/$10^{-12}$ for the RD laws), evaluate
-$r_k=\bigl\|\llbracket\mathcal{L}_k\rrbracket(\texttt{fields})\bigr\|_\infty.$
-If $r_k>\tau_k$, the audit record marks that law \texttt{passed=False}, \texttt{is\_valid=False}, and the offending law's \emph{name} and residual are reported. This is a soft signal: the run continues and the verdict appears in the final report.
-
-\textbf{Rule 2 --- Stability-sentinel violation.} If any tracked field contains a non-finite value or $\|\bm u\|_\infty > U_{\max}=10^{6}$, \texttt{is\_stable} flips false; the orchestrator raises \texttt{SimulationBlowupError(reason)} internally and converts it into a structured halt report (\texttt{completed=False}, terminal time, reason string). This is a hard signal: computation stops immediately, never crashing the process.
-
-\begin{remark}[Concrete worked example of both rules firing]
-During development, a projection-operator inconsistency (Section~\ref{sec:diag}) let the tracked central-difference divergence grow under super-CFL stepping. Rule~1 fired first: the continuity-law residual crossed $10^{-4}$ and was flagged by name \texttt{mass\_conservation\_div\_free} while the flow still looked benign. Hundreds of steps later Rule~2 fired with reason string \emph{``Numerical blow-up detected: $|u|\_{\max}=2.830\times10^{10}$ exceeded ceiling $1.0\times10^{6}$''}---the sentinel caught the catastrophe structurally instead of leaking NaNs. In the shipped, repaired scheme, healthy runs hold the residual near $3.5\times10^{-5}$ and Rule~2 never triggers unless the caller deliberately disables the CFL governor.
-\end{remark}
-
-% ============================================================================
-\section{Numerical Stability Machinery}
-\label{sec:stability}
-
-\subsection{CFL ceilings per module}
-
-\textbf{Advection-dominated (NS):} with $U=\|\bm u\|_\infty$,
-\begin{equation}
-\dt_{\mathrm{CFL}}=\mathrm{CFL}_{\mathrm{target}}\cdot\min\!\Big(\frac{\dx}{U},\frac{\dy}{U}\Big),\qquad \mathrm{CFL}_{\mathrm{target}}=0.5 .
-\end{equation}
-\textbf{Diffusion-limited (NS viscous part and RD):} explicit diffusion of coefficient $D$ on spacing $h$ is stable for $\dt\,D/h^2\le \tfrac14$ in 2D; the governor enforces
-\begin{equation}
-\dt_{\mathrm{diff}}=\mathrm{CFL}_{\mathrm{target}}\cdot\Big(\frac{1}{D_C/\dx^2+D_F/\dy^2}\Big)
-\end{equation}
-for the reaction--diffusion module and the analogous viscous bound for NS. Each step takes $\dt=\min(\dt_{\mathrm{requested}},\dt_{\mathrm{CFL}},\dt_{\mathrm{diff}})$, recomputed from the \emph{current} state, so decaying flows automatically receive larger permissible steps.
-
-\subsection{Governed loop}
-
-The orchestrator loop is: advance $\to$ snapshot state $\to$ apply Rule~2 test $\to$ verify (Rule~1) $\to$ log. A hostile configuration that cannot be stabilized even at the floor step terminates with a reason string naming the governor; the API maps this to HTTP 422 (Section~\ref{sec:api}). Empirically, ungoverned super-CFL runs breach $U_{\max}$ within hundreds of steps while governed counterparts remain finite indefinitely---both behaviours are asserted in the regression suite.
-
-% ============================================================================
-\section{The Orchestrator}
-\label{sec:orch}
-
-\begin{lstlisting}[caption={Public surface (excerpt).},captionpos=b]
-class FurqanOrchestrator:
-    def register_solver(self, name: str, cls: type[PhysicsSolver]): ...
-    def run_experiment(self, solver_name, params, total_time,
-                       target_dt, raise_on_blowup=False) -> ExperimentReport:
-        solver = self._registry[solver_name](**grid_params)
-        verifier = SymbolicVerifier(solver)
-        t, log = 0.0, []
-        while t < total_time:
-            dt = min(target_dt, solver.cfl_time_step())   # adaptive governor
-            solver.step(dt)
-            state = solver.get_state()
-            if not state.is_stable:                       # Rule 2
-                return self._halt_report(state, log, verifier)
-            audit = verifier.verify(state)                # Rule 1
-            log.append(StepLog(t=t, dt=dt, state=state, audit=audit))
-            t += dt
-        return self._final_report(...)
-\end{lstlisting}
-
-\noindent
-\texttt{ExperimentReport} is a dataclass containing the final \texttt{SimulationState}, aggregate \texttt{verification} dict (max residual, per-law detail), stability log summary, step count, wall-clock cost, optional analytic-reference error norms, and the halt reason when applicable. \texttt{to\_dict()} renders it JSON-safe for the wire.
-
-% ============================================================================
-\section{Service Layer: FastAPI + Pydantic}
-\label{sec:api}
-
-\texttt{main\_api.py} exposes three behaviours:
-
-\begin{itemize}
-\item \texttt{GET /health} $\to$ \texttt{200} \texttt{\{status:"ok", engine:"furqan\_universal\_core\_v1"\}}.
-\item \texttt{POST /simulate} with body \texttt{\{solver\_name, params, total\_time, target\_dt?\}}. \texttt{params} is a discriminated Pydantic model per solver family enforcing, e.g., $n_x,n_y\in[8,512]$, $\nu>0$, $D_C,D_F,\epsilon,\beta>0$. Verified runs return \texttt{200} with the serialized \texttt{ExperimentReport}.
-\item Error semantics: a \texttt{SimulationBlowupError} or governor failure returns \texttt{422} with a \emph{physical} message (ceiling breached, CFL diagnosis, terminal time); malformed bodies return \texttt{422} generated by Pydantic itself. Thus ``physics rejected'' and ``schema rejected'' share a status code but differ in payload structure, letting clients distinguish them programmatically.
-\end{itemize}
-
-% ============================================================================
-\section{Development Methodology and Defect Diagnosis}
-\label{sec:method}
-
-\subsection{Measure-first discipline}
-
-Every design decision was arbitrated by direct numerical experiment rather than folklore: operator identities were checked against brute-force matrix assemblies to $\sim10^{-13}$; manufactured-solution Poisson tests achieved $\sim10^{-15}$; candidate schemes were screened by 1500-step stress probes before adoption.
-
-\subsection{The projection-consistency defect}
-\label{sec:diag}
-
-The original engine paired a \emph{narrow five-point Laplacian} $\Lap_5$ in~\eqref{eq:poisson} with a corrector built from central gradient/divergence pairs. Algebraically $\divergence_c\circ\grad_c \ne \Lap_5$: the composition yields the nine-point ``wide'' Laplacian $\Lap_w$. The corrector therefore removes $\dt\,\Lap_w\phi$ from the velocity while the Poisson equation was solved for $\Lap_5\phi$; the mismatch acts as an amplification seed whenever $\phi$ is not nearly harmonic. Under super-CFL stepping the tracked divergence grew $1.4\times10^{-5}\to3\times10^{5}$ within a few hundred steps---visible only because the verifier tracked the \emph{same} operator the corrector was supposed to annihilate. The repair adopted combines (a) the Johnston--Etmadipour semi-implicit pressure update~\eqref{eq:pupdate}, (b) consistent operator pairing between the measured divergence and the projected correction, and (c) the COO accumulation fix of Section~\ref{sec:NS:matrix}. Post-repair, the divergence residual stays bounded at the level predicted by discretization error alone and decreases at $O(h^2)$ under refinement (Table~\ref{tab:conv}).
-
-\subsection{A documented negative result}
-\label{sec:negative}
-
-Seeding $p^0$ with the analytic Taylor--Green pressure~\eqref{eq:TGinit} was tested as a means of improving pressure accuracy. Measured outcome: the projection stage can reproduce gradients only up to the null-space/gauge convention of the discrete Poisson solve, leaving a persistent $0.5$ offset versus the reference despite velocities remaining accurate. The finding is recorded in-code; the shipped configuration retains the classical Chorin choice $p^0=0$ and audits pressure through the decay-rate diagnostic rather than absolute offset. Negative results are reported here because a patent-grade dossier must disclose rejected variants.
-
-% ============================================================================
-\section{Results}
-\label{sec:results}
-
-All numbers below are outputs of executed runs of the accompanying source (single command reproduction, Appendix~\ref{app:transcript}); none are quoted from literature.
-
-\subsection{Navier--Stokes: accuracy against exact Taylor--Green}
-
-\begin{table}[h]
-\centering
-\begin{tabular}{llll}
-\toprule
-Quantity & Configuration & Measured & Acceptance \\
-\midrule
-$\ell^\infty$ error in $u$ & $64^2$, $\nu{=}0.01$, $t{=}1.0$ & $1.99\times10^{-5}$ & $<10^{-3}$ \\
-$\ell^\infty$ error in $v$ & same & $1.99\times10^{-5}$ & $<10^{-3}$ \\
-Continuity residual $\|\divergence_h\bm u\|_\infty$ & same & $3.53\times10^{-5}$ & $<10^{-4}$ \\
-$\ell^\infty$ error in $u$ & $64^2$, $t{=}3.0$ (1500 steps) & $4.1\times10^{-5}$ & bounded, no blow-up \\
-$\|\bm u\|_\infty$ at $t{=}3.0$ & same & $0.94180$ & exact: $0.94176$ \\
-\bottomrule
-\end{tabular}
-\caption{Module A accuracy vs.\ the closed-form solution~\eqref{eq:TGexact}. The energy norm tracks the analytic decay $e^{-2\nu t}$ to five significant figures over three decay times.}
-\label{tab:accuracy}
-\end{table}
-
-\subsection{Grid-convergence sweep}
-
-\begin{table}[h]
-\centering
-\begin{tabular}{cccc}
-\toprule
-$n_x=n_y$ & $\|\divergence_h\bm u\|_\infty$ & reduction factor & observed order \\
-\midrule
-16  & $1.47\times10^{-4}$ & ---        & --- \\
-32  & $3.75\times10^{-5}$ & $3.92$     & $1.97$ \\
-64  & $9.43\times10^{-6}$ & $3.98$     & $1.99$ \\
-128 & $2.36\times10^{-6}$ & $4.00$     & $2.00$ \\
-\bottomrule
-\end{tabular}
-\caption{Textbook second-order behaviour of the continuity residual under uniform refinement ($\log_2$ ratios converge to 2), confirming that the residual is genuine discretization error, not instability residue.}
-\label{tab:conv}
-\end{table}
-
-\subsection{Reaction--diffusion law audit}
-
-\begin{table}[h]
-\centering
-\begin{tabular}{llll}
-\toprule
-Law & Configuration & Measured residual & Tolerance \\
-\midrule
-Integrated mass balance $\mathcal{L}_{\text{mass}}$ & $64^2$, $t{=}2.0$, 10\,486 steps & $1.82\times10^{-16}$ & $10^{-8}$ \\
-Kinetics identity $\mathcal{L}_{\text{kin}}$ & same & $5.42\times10^{-20}$ & $10^{-12}$ \\
-Positivity clipping events & same & $0$ & required $0$ \\
-\bottomrule
-\end{tabular}
-\caption{Module B conservation audit at IEEE double machine precision, enabled by the realized-integral bookkeeping of Section~\ref{sec:RD}.}
-\label{tab:rd}
-\end{table}
-
-\subsection{Stability contract under attack}
-
-\begin{itemize}
-\item \textbf{Sentinel unit test:} synthetic states with $|u|=2\times10^{6}$ and with NaN are correctly flagged \texttt{is\_stable=False}.
-\item \textbf{Ungoverned hostile run:} with the governor disabled, growth breaches the ceiling and the orchestrator halts at $t=4.000$ with reason \emph{``Numerical blow-up detected: $|u|\_{\max}=2.830\times10^{10}$ exceeded ceiling $1.0\times10^{6}$''}---structured, non-crashing (Property~\ref{prop:blowup}).
-\item \textbf{Governed hostile run:} extreme viscosity/feed configurations that previously destabilized the naive scheme remain finite; the CFL governor shrinks $\dt$ until the regime becomes solvable, terminating with \texttt{completed=False} only when even the floor step is inadmissible, again with a structured reason.
-\end{itemize}
-
-\subsection{Service-layer contract}
-
-Live endpoint observations: \texttt{GET /health}$\to$200; \texttt{POST /simulate} (navier\_stokes, $64^2$, $t{=}0.2$)$\to$200 with residual $3.64\times10^{-5}$; \texttt{POST /simulate} (reaction\_diffusion)$\to$200 \texttt{\{completed:true\}}; hostile simulate$\to$422 carrying the governor's physical message; malformed body$\to$422 Pydantic schema error. Five distinct behaviours, all asserted.
-
-\subsection{Hygiene audit}
-
-Static scan for \texttt{TODO/FIXME/placeholder/stub} patterns: zero hits outside legitimate abstract declarations. All three source files compile cleanly; repository working tree clean at the commit referenced in Appendix~\ref{app:transcript}.
-
-\subsection{Integration suite verdict}
-
-Nine assertions across five test groups: \textbf{9/9 PASS}, exit code 0, concluding banner \emph{``Furqan Universal Core Verified. Ready for deployment.''} (Appendix~\ref{app:transcript}).
-
-% ============================================================================
-\section{Limitations and Future Work}
-\begin{itemize}
-\item Collocated-grid projection retains a gauge-offset degree of freedom in the absolute pressure (Section~\ref{sec:negative}); a MAC staggered discretization would remove it at the cost of a larger refactor.
-\item Explicit diffusion limits RD step counts on fine grids; implicit or exponential integrators are planned.
-\item The energy law for NS is currently a diagnostic; promoting it to an acceptance gate requires careful treatment of the pressure-work boundary term.
-\item Single-process orchestrator; horizontal scaling via task queues is straightforward given the stateless request contract.
-\end{itemize}
-
-% ============================================================================
 \section{Conclusion}
 
-Furqan Universal demonstrates that a small, strictly modular engine can be simultaneously (a) physically accurate---matching closed-form Navier--Stokes decay to $2\times10^{-5}$ with provable $O(h^2)$ consistency, (b) numerically safe---every catastrophic trajectory terminated as a structured artifact, (c) self-certifying---symbolic conservation laws audited at machine precision every step, and (d) commercially shaped---typed, validated, service-deployed. The verification moat costs nothing in generality: the verifier never learned what a fluid is.
+Furqan Universal now has a mathematically compatible Fourier
+differentiation/projection pair for its periodic incompressible-flow module
+and an explicit reaction--diffusion step restriction derived from the
+nonnegative update coefficients. Its tests exercise exact benchmark
+solutions, discrete energy and mass identities, positivity, temporal
+refinement, and failure handling. These changes improve the scientific
+credibility of the prototype, but they do not turn a finite test suite into a
+proof of a general numerical method. The next research task is a controlled
+convergence and validation study on nonlinear multi-mode flows and Gray--Scott
+pattern regimes.
 
-% ============================================================================
-\appendix
-
-\section{Verification Law Catalogue}
-\label{app:laws}
-\begin{longtable}{p{4.2cm}p{5.6cm}p{2.2cm}p{2.6cm}}
-\toprule
-Law & Symbolic form & Tolerance & Measured \\
-\midrule
-\endhead
-NS continuity & $\partial_x u+\partial_y v$ & $10^{-4}$ & $3.53\times10^{-5}$ \\
-NS energy (diagnostic) & $\tfrac{d}{dt}\int\tfrac12|\bm u|^2+\nu\int|\grad\bm u|^2$ & monitored & decays monotonically \\
-RD integrated mass & $\int_\Omega(C+F)\big|_0^T-\Vin(T)$ & $10^{-8}$ & $1.82\times10^{-16}$ \\
-RD kinetics identity & exchange-cancellation sum & $10^{-12}$ & $5.42\times10^{-20}$ \\
-\bottomrule
-\end{longtable}
-
-\section{Verbatim Integration Transcript}
-\label{app:transcript}
-\begin{lstlisting}[basicstyle=\ttfamily\scriptsize, frame=single]
-1. Orchestrator ready; registry = ['navier_stokes', 'reaction_diffusion']   [PASS]
-2. Navier-Stokes t=1.0: steps=500, div-residual=3.530e-05 (<1e-4),
-   analytic Linf err u/v = 1.99e-05/1.99e-05 (<1e-3)                        [PASS]
-3. Reaction-Diffusion t=2.0: steps=10486, mass-law residual=1.82e-16 (<1e-8),
-   kinetics identity=5.42e-20 (<1e-12)                                      [PASS]
-4. Blow-up guard: sentinel flags |u|>1e6 & NaN; ungoverned run halted
-   structurally at t=4.000 ('Numerical blow-up detected: |u|_max =
-   2.830e+10 exce...'); governed hostile run stayed finite                  [PASS]
-5a. GET /health -> 200 {engine: furqan_universal_core_v1}                   [PASS]
-5b. POST /simulate navier_stokes -> 200 (residual=3.64e-05)                 [PASS]
-5c. POST /simulate reaction_diffusion -> 200 {completed: true}              [PASS]
-5d. Hostile run -> 422 with physical message
-    'CFL governor could not find a stable time step....'                    [PASS]
-5e. Invalid request body -> 422 (Pydantic validation)                       [PASS]
-
-Furqan Universal Core Verified. Ready for deployment.
-\end{lstlisting}
-
-\noindent Reproduction: \texttt{python test\_integration.py} in the source root. Reference commit: \texttt{498fec4} (COO-assembly fix; suite green incl.\ $t=3.0$ long-run regression).
-
-% ============================================================================
 \begin{thebibliography}{99}
-\bibitem[Chorin(1968)]{chorin1968} A.~J. Chorin. \emph{A numerical method for solving incompressible viscous flow problems.} J. Comput. Phys., 2:12--26, 1968.
-\bibitem[Johnston \& Etmadipour(2002)]{johnston2002} H.~Johnston, N.~Etmadipour. \emph{Numerical solutions of the incompressible Navier--Stokes equations.} Preprint, 2002.
-\bibitem[Kim \& Moin(1985)]{kim1985} J.~Kim, P.~Moin. \emph{Application of a fractional-step method to incompressible Navier--Stokes equations.} J. Comput. Phys., 59:308--323, 1985.
-\bibitem[Kim \& Moser(2009)]{kim2009} Y.~Kim, R.~D. Moser. \emph{Projection methods for the Navier--Stokes equations: A study of second-order accuracy.} J. Comput. Phys., 228:59--78, 2009.
-\bibitem[Taylor(1921)]{taylor1921} G.~I. Taylor. \emph{Diffusion of vortices in a fluid.} Proc. London Math. Soc., 20:196--212, 1921.
-\bibitem[Green(1887)]{green1887} A.~E.~H. Green. Note on the vortex-motion in fluid. Nature, 1887.
-\bibitem[Gray \& Scott(1984)]{gray1984} P.~Gray, S.~K. Scott. \emph{Patterns in a simple system of coupled reaction--diffusion equations.} Physica D, 10:129--138, 1984.
-\bibitem[Evans \& Hughes(2005)]{evans2005} J.~A. Evans, T.~J.~R. Hughes. Isogeometric divergence-free interpolation. CMAME, 2005.
-\bibitem[Sweby(1999)]{sweby1999} P.~G. Sweby. \emph{Symbolic algebra systems and computational science/engineering.} Future Generation Computer Systems, 15:595--602, 1999.
+
+\bibitem[Brown et~al.(2001)]{brown2001}
+D.~L. Brown, R. Cortez, and M.~L. Minion.
+\newblock Accurate projection methods for the incompressible Navier--Stokes equations.
+\newblock \emph{Journal of Computational Physics}, 168(2):464--499, 2001.
+\newblock doi:10.1006/jcph.2001.6715.
+
+\bibitem[Guermond and Shen(2003)]{guermondshen2003}
+J.-L. Guermond and J. Shen.
+\newblock Velocity-correction projection methods for incompressible flows.
+\newblock \emph{SIAM Journal on Numerical Analysis}, 41(1):112--134, 2003.
+\newblock doi:10.1137/S0036142901395400.
+
+\bibitem[Orszag(1971)]{orszag1971}
+S.~A. Orszag.
+\newblock On the elimination of aliasing in finite-difference schemes by filtering high-wavenumber components.
+\newblock \emph{Journal of the Atmospheric Sciences}, 28(6):1074, 1971.
+\newblock doi:\url{https://doi.org/10.1175/1520-0469(1971)028<1074:OTEOAI>2.0.CO;2}.
+
+\bibitem[Gray and Scott(1984)]{grayscott1984}
+P. Gray and S.~K. Scott.
+\newblock Autocatalytic reactions in the isothermal, continuous stirred tank reactor: oscillations and instabilities in the system A + 2B to 3B; B to C.
+\newblock \emph{Chemical Engineering Science}, 39:1087--1097, 1984.
+\newblock doi:10.1016/0009-2509(84)87017-7.
+
+\bibitem[Taylor and Green(1937)]{taylorgreen1937}
+G.~I. Taylor and A.~E. Green.
+\newblock Mechanism of the production of small eddies from large ones.
+\newblock \emph{Proceedings of the Royal Society A}, 158:499--521, 1937.
+
 \end{thebibliography}
 
 \end{document}

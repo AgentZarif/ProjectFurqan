@@ -24,3 +24,12 @@ jobs:
         run: python -m py_compile furqan_engine.py main_api.py test_integration.py
       - name: Run integration tests
         run: python -m pytest -q
+      - name: Install LaTeX toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra
+      - name: Compile scientific report
+        run: |
+          cd paper
+          pdflatex -interaction=nonstopmode -halt-on-error main.tex
+          pdflatex -interaction=nonstopmode -halt-on-error main.tex

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "furqan-universal"
-version = "1.1.0"
-description = "Plugin-based multi-physics simulation engine with runtime residual auditing"
+version = "1.2.0"
+description = "Periodic spectral Navier-Stokes and positivity-controlled Gray-Scott research solver"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
