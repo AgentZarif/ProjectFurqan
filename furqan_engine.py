@@ -271,6 +271,7 @@ class NavierStokesSolver(PhysicsSolver):
     """
 
     name = "navier_stokes"
+    default_domain_lengths = (2.0 * math.pi, 2.0 * math.pi)
 
     def __init__(self, nx: int, ny: int, Lx: float, Ly: float, params: dict):
         self.nx = _grid_size("nx", nx)
@@ -527,6 +528,7 @@ class ReactionDiffusionSolver(PhysicsSolver):
     """
 
     name = "reaction_diffusion"
+    default_domain_lengths = (1.0, 1.0)
 
     def __init__(self, nx: int, ny: int, Lx: float, Ly: float, params: dict):
         self.nx = _grid_size("nx", nx)
@@ -908,9 +910,15 @@ class FurqanOrchestrator:
         cls = self._registry[solver_name]
         nx = _grid_size("nx", params.get("nx", 64))
         ny = _grid_size("ny", params.get("ny", 64))
-        default_length = 2.0 * math.pi if solver_name == "navier_stokes" else 1.0
-        Lx = _positive_finite("Lx", params.get("Lx", default_length))
-        Ly = _positive_finite("Ly", params.get("Ly", default_length))
+        # Domain defaults belong to the solver plugin, not its registry key.
+        # A user may register a Navier-Stokes subclass under any valid name.
+        default_lengths = getattr(cls, "default_domain_lengths", (1.0, 1.0))
+        if (not isinstance(default_lengths, (tuple, list))
+                or len(default_lengths) != 2):
+            raise ValueError(
+                "Solver default_domain_lengths must be a pair (Lx, Ly).")
+        Lx = _positive_finite("Lx", params.get("Lx", default_lengths[0]))
+        Ly = _positive_finite("Ly", params.get("Ly", default_lengths[1]))
 
         solver = cls(nx=nx, ny=ny, Lx=Lx, Ly=Ly, params=params)
         verifier = SymbolicVerifier(solver, rel_tol=rel_tol)
@@ -927,6 +935,13 @@ class FurqanOrchestrator:
         current_limit: Optional[float] = None
 
         try:
+            # Reject invalid plugin clocks before the loop condition can
+            # accidentally treat NaN as an already-completed simulation.
+            if not math.isfinite(t) or t < 0.0:
+                raise SimulationBlowupError(
+                    "Solver returned a non-finite or negative initial time.",
+                    solver=solver_name, time=0.0,
+                    max_velocity=state.max_velocity, dt_attempted=dt)
             # Audit initial conditions too; the first step cannot hide a bad
             # initial field or an invalid plugin-supplied residual.
             if not state.is_stable:
