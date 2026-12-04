@@ -7,6 +7,7 @@
 \usepackage{enumitem}
 \usepackage{listings}
 \usepackage{xcolor}
+\usepackage[numbers]{natbib}
 \usepackage{hyperref}
 \usepackage{microtype}
 
@@ -145,6 +146,13 @@ Laplacian has symbol \(-|\boldsymbol{k}|^2\).
 Quadratic products are transformed back to Fourier space and truncated by a
 componentwise two-thirds spectral filter. This is the classical
 anti-aliasing strategy for quadratic nonlinearities \citep{orszag1971}.
+Projection methods require consistent discrete operators and careful
+pressure treatment; known pressure-accuracy issues in projection schemes are
+analyzed by Brown, Cortez, and Minion \citep{brown2001}, while
+velocity-correction variants are analyzed by Guermond and Shen
+\citep{guermondshen2003}. Furqan's current method is a Fourier Leray
+projection, not an implementation of either paper's finite-element or
+fractional-step scheme.
 The implemented retained-mode condition is
 \[
 |m|<N_x/3,\qquad |n|<N_y/3.
@@ -237,7 +245,8 @@ velocity; it is not used as a separately time-integrated variable.
 
 \subsection{Rectangular Taylor--Green solution}
 
-A closed-form benchmark is generated from the streamfunction
+A closed-form Taylor--Green-type benchmark \citep{taylorgreen1937} is
+generated from the streamfunction
 \[
 \psi_0(x,y)=A\sin(k_xx)\sin(k_yy),\qquad
 u_0=\partial_y\psi_0,\quad v_0=-\partial_x\psi_0,
@@ -286,7 +295,9 @@ fully-discrete SSPRK method still has time-integration error.
 
 \subsection{Continuous equations and integrated balance}
 
-The Gray--Scott variables \(U,V\ge0\) satisfy
+The Gray--Scott variables \(U,V\ge0\) satisfy the autocatalytic
+reaction--diffusion model associated with Gray and Scott
+\citep{grayscott1984}:
 \begin{align}
 U_t&=D_u\Lap U-UV^2+F(1-U),\\
 V_t&=D_v\Lap V+UV^2-(F+k)V,
@@ -382,9 +393,9 @@ Resource and API & Grid/step limits, tiny time intervals, invalid JSON numbers, 
 The acceptance thresholds in \texttt{test\_integration.py} are regression
 thresholds for the specified grids and parameter choices. They should not be
 generalized to other resolutions or physical regimes without additional
-convergence studies. GitHub Actions runs Python compilation and the pytest
-suite; the report should be updated when that suite or its tested parameters
-change.
+convergence studies. The current suite contains ten pytest test functions.
+The validated CI run executes Python compilation and all ten tests; the report
+should be updated when the suite or its tested parameters change.
 
 \section{Known limitations and open engineering work}
 
@@ -445,7 +456,7 @@ J.-L. Guermond and J. Shen.
 S.~A. Orszag.
 \newblock On the elimination of aliasing in finite-difference schemes by filtering high-wavenumber components.
 \newblock \emph{Journal of the Atmospheric Sciences}, 28(6):1074, 1971.
-\newblock doi:10.1175/1520-0469(1971)028<1074:OTEOAI>2.0.CO;2.
+\newblock doi:\url{https://doi.org/10.1175/1520-0469(1971)028<1074:OTEOAI>2.0.CO;2}.
 
 \bibitem[Gray and Scott(1984)]{grayscott1984}
 P. Gray and S.~K. Scott.
