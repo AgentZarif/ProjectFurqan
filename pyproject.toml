@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "furqan-universal"
+version = "1.1.0"
+description = "Plugin-based multi-physics simulation engine with runtime residual auditing"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.24,<3",
+  "scipy>=1.10,<2",
+  "sympy>=1.12,<2",
+  "fastapi>=0.110,<1",
+  "pydantic>=2.6,<3",
+  "uvicorn>=0.27,<1",
+]
+
+[project.optional-dependencies]
+test = [
+  "httpx>=0.26,<1",
+  "pytest>=8,<9",
+]
+
+[tool.setuptools]
+py-modules = ["furqan_engine", "main_api"]
+
+[tool.pytest.ini_options]
+testpaths = ["."]
+python_files = ["test_*.py"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

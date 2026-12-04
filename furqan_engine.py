@@ -54,6 +54,37 @@ from scipy.sparse.linalg import spsolve
 BLOWUP_VELOCITY_LIMIT: float = 1.0e6   # hard ceiling -- above this we halt.
 CFL_NUMBER_LIMIT: float = 0.5          # diffusive/advection stability target.
 DEFAULT_REL_TOL: float = 1.0e-4        # residual tolerance for symbolic audit.
+MAX_EXPERIMENT_STEPS: int = 100_000     # hard resource budget per experiment.
+_INVALID_RESIDUAL: float = 1.0e300      # finite JSON-safe sentinel for invalid audits.
+
+
+def _positive_finite(name: str, value: Any) -> float:
+    """Convert a value to a finite, strictly positive float."""
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"{name} must be a finite positive number.") from exc
+    if not math.isfinite(result) or result <= 0.0:
+        raise ValueError(f"{name} must be a finite positive number.")
+    return result
+
+
+def _grid_size(name: str, value: Any, minimum: int = 8) -> int:
+    """Validate an integral grid size without silently truncating floats."""
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"{name} must be an integer >= {minimum}.") from exc
+    if (not math.isfinite(numeric) or not numeric.is_integer()
+            or numeric < minimum):
+        raise ValueError(f"{name} must be an integer >= {minimum}.")
+    return int(numeric)
+
+
+def _finite_or_none(value: float) -> Optional[float]:
+    """Keep non-finite diagnostics out of JSON responses."""
+    value = float(value)
+    return value if math.isfinite(value) else None
 
 
 # ===========================================================================
@@ -187,6 +218,10 @@ def build_periodic_poisson_matrix(nx: int, ny: int,
     right-hand side; no Dirichlet row is written, so the discrete projection
     identity  div(u*) = L(phi)  remains exact after the corrector step.
     """
+    nx = _grid_size("nx", nx, minimum=2)
+    ny = _grid_size("ny", ny, minimum=2)
+    hx = _positive_finite("hx", hx)
+    hy = _positive_finite("hy", hy)
     n = nx * ny
     wx, wy = 1.0 / hx**2, 1.0 / hy**2
     j, i = np.divmod(np.arange(n), nx)             # flattened torus indices
@@ -238,16 +273,16 @@ class NavierStokesSolver(PhysicsSolver):
     name = "navier_stokes"
 
     def __init__(self, nx: int, ny: int, Lx: float, Ly: float, params: dict):
-        if nx < 8 or ny < 8:
-            raise ValueError("NavierStokesSolver requires nx, ny >= 8 for accuracy.")
-        self.nx, self.ny = int(nx), int(ny)
-        self.Lx, self.Ly = float(Lx), float(Ly)
+        self.nx = _grid_size("nx", nx)
+        self.ny = _grid_size("ny", ny)
+        self.Lx = _positive_finite("Lx", Lx)
+        self.Ly = _positive_finite("Ly", Ly)
         self.hx = self.Lx / self.nx
         self.hy = self.Ly / self.ny
+        if not isinstance(params, dict):
+            raise ValueError("params must be a dictionary.")
         # Kinematic viscosity [m^2/s]; default tuned to Taylor-Green decay.
-        self.nu = float(params.get("nu", 0.01))
-        if self.nu <= 0.0:
-            raise ValueError("Viscosity 'nu' must be strictly positive.")
+        self.nu = _positive_finite("nu", params.get("nu", 0.01))
 
         # Cell-centred nodes on [0, L) -- avoids the duplicate periodic node.
         x = np.arange(self.nx) * self.hx
@@ -301,7 +336,12 @@ class NavierStokesSolver(PhysicsSolver):
         precision everywhere, guaranteeing an exactly divergence-free
         projection in the discrete sense.
         """
-        rhs = rhs_field.ravel().astype(float, copy=True)
+        rhs_field = np.asarray(rhs_field, dtype=float)
+        if rhs_field.shape != (self.ny, self.nx):
+            raise ValueError("Pressure Poisson RHS must match the solver grid.")
+        if not np.all(np.isfinite(rhs_field)):
+            raise ValueError("Pressure Poisson RHS contains non-finite values.")
+        rhs = rhs_field.ravel().copy()
         rhs_mean = rhs.mean()
         rhs_proj = rhs - rhs_mean          # solvability: zero-mean right side
         n = self.nx * self.ny
@@ -332,8 +372,7 @@ class NavierStokesSolver(PhysicsSolver):
 
     def step(self, dt: float) -> None:
         """One Chorin projection sub-step of size ``dt``."""
-        if dt <= 0.0:
-            raise ValueError("dt must be positive.")
+        dt = _positive_finite("dt", dt)
         hx, hy = self.hx, self.hy
 
         # 1. Convective + diffusive tendencies.
@@ -401,8 +440,16 @@ class NavierStokesSolver(PhysicsSolver):
     # ------------------------------------------------------------- interface
     def get_state(self) -> SimulationState:
         fields = {"u": self.u.copy(), "v": self.v.copy(), "p": self.p.copy()}
-        finite = math.isfinite(self._max_velocity)
-        stable = finite and self._max_velocity < BLOWUP_VELOCITY_LIMIT
+        # Check EVERY exposed field, not only velocity.  A NaN pressure field
+        # is still a corrupted physical state and must not pass the sentinel.
+        all_finite = all(np.all(np.isfinite(field)) for field in fields.values())
+        if all_finite:
+            speed = np.sqrt(fields["u"] ** 2 + fields["v"] ** 2)
+            self._max_velocity = float(np.max(speed))
+        else:
+            self._max_velocity = math.inf
+        stable = (math.isfinite(self._max_velocity)
+                  and self._max_velocity < BLOWUP_VELOCITY_LIMIT)
         return SimulationState(time=self.t, fields=fields,
                                max_velocity=self._max_velocity,
                                is_stable=stable)
@@ -482,20 +529,20 @@ class ReactionDiffusionSolver(PhysicsSolver):
     name = "reaction_diffusion"
 
     def __init__(self, nx: int, ny: int, Lx: float, Ly: float, params: dict):
-        if nx < 8 or ny < 8:
-            raise ValueError("ReactionDiffusionSolver requires nx, ny >= 8.")
-        self.nx, self.ny = int(nx), int(ny)
-        self.Lx, self.Ly = float(Lx), float(Ly)
+        self.nx = _grid_size("nx", nx)
+        self.ny = _grid_size("ny", ny)
+        self.Lx = _positive_finite("Lx", Lx)
+        self.Ly = _positive_finite("Ly", Ly)
         self.hx = self.Lx / self.nx
         self.hy = self.Ly / self.ny
+        if not isinstance(params, dict):
+            raise ValueError("params must be a dictionary.")
 
         # Feed rate F, removal rate k, diffusivities (classic Turing regime).
-        self.F = float(params.get("F", 0.04))
-        self.k = float(params.get("k", 0.06))
-        self.Du = float(params.get("Du", 0.16))
-        self.Dv = float(params.get("Dv", 0.08))
-        if min(self.F, self.k, self.Du, self.Dv) <= 0.0:
-            raise ValueError("F, k, Du, Dv must all be strictly positive.")
+        self.F = _positive_finite("F", params.get("F", 0.04))
+        self.k = _positive_finite("k", params.get("k", 0.06))
+        self.Du = _positive_finite("Du", params.get("Du", 0.16))
+        self.Dv = _positive_finite("Dv", params.get("Dv", 0.08))
 
         x = np.arange(self.nx) * self.hx
         y = np.arange(self.ny) * self.hy
@@ -536,8 +583,7 @@ class ReactionDiffusionSolver(PhysicsSolver):
 
     def step(self, dt: float) -> None:
         """Explicit-Euler diffusion + reaction with positivity clipping."""
-        if dt <= 0.0:
-            raise ValueError("dt must be positive.")
+        dt = _positive_finite("dt", dt)
         hx, hy = self.hx, self.hy
 
         Ru, Rv = self._reaction(self.U, self.V)
@@ -563,8 +609,14 @@ class ReactionDiffusionSolver(PhysicsSolver):
     # ------------------------------------------------------------- interface
     def get_state(self) -> SimulationState:
         fields = {"U": self.U.copy(), "V": self.V.copy()}
-        finite = math.isfinite(getattr(self, "_peak_concentration", 1.0))
-        stable = finite and self._peak_concentration < BLOWUP_VELOCITY_LIMIT
+        all_finite = all(np.all(np.isfinite(field)) for field in fields.values())
+        if all_finite:
+            self._peak_concentration = float(max(
+                np.max(fields["U"]), np.max(fields["V"])))
+        else:
+            self._peak_concentration = math.inf
+        stable = (math.isfinite(self._peak_concentration)
+                  and self._peak_concentration < BLOWUP_VELOCITY_LIMIT)
         return SimulationState(time=self.t, fields=fields,
                                max_velocity=self._peak_concentration,
                                is_stable=stable)
@@ -629,7 +681,18 @@ class ReactionDiffusionSolver(PhysicsSolver):
 # Component 4 : The Symbolic Verifier (The Moat)
 # ===========================================================================
 class VerificationViolation(RuntimeError):
-    """Raised when a symbolic conservation law is violated beyond tolerance."""
+    """Structured halt raised when a declared residual fails its tolerance."""
+
+    def __init__(self, *, solver: str, time: float, verdict: dict):
+        self.solver = solver
+        self.time = float(time)
+        self.verdict = verdict
+        failed = [item["law"] for item in verdict.get("details", [])
+                  if not item.get("passed", False)]
+        super().__init__(
+            f"Symbolic verification failed at t={self.time:.8g} for "
+            f"{solver}: {', '.join(failed) or 'one or more declared laws'}."
+        )
 
 
 class SimulationBlowupError(RuntimeError):
@@ -668,28 +731,30 @@ class SymbolicVerifier:
 
     def __init__(self, solver: PhysicsSolver, rel_tol: float = DEFAULT_REL_TOL):
         self.solver = solver
-        self.rel_tol = float(rel_tol)
+        self.rel_tol = _positive_finite("rel_tol", rel_tol)
         self.laws: Dict[str, dict] = solver.get_symbolic_laws()
         self.compiled: Dict[str, Callable] = {}
         self._symbolic_identities: Dict[str, Any] = {}
 
+        if not isinstance(self.laws, dict) or not self.laws:
+            raise ValueError("A solver must provide at least one symbolic law.")
         for name, law in self.laws.items():
-            expr = law["expression"]
-            # Prove the law's symbolic integrity ONCE at construction time.
-            # For identity-type laws (kinetic balances) simplify() must give 0.
+            if not isinstance(law, dict) or not callable(law.get("evaluator")):
+                raise ValueError(f"Symbolic law '{name}' must provide a callable evaluator.")
+            expr = law.get("expression")
+            if expr is None:
+                raise ValueError(f"Symbolic law '{name}' must provide an expression.")
+            # Keep the symbolic expression as an auditable declaration.  The
+            # numerical residual itself is evaluated by the plugin callback;
+            # the plugin is therefore part of the trusted computing base.
             if isinstance(expr, (sp.Add, sp.Mul, sp.Pow)) or (
                     isinstance(expr, sp.Expr) and not expr.atoms(sp.Integral)):
                 try:
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore")
-                        simp = sp.simplify(expr)
-                    self._symbolic_identities[name] = simp
+                        self._symbolic_identities[name] = sp.simplify(expr)
                 except Exception:  # pragma: no cover - simplify is best-effort
                     self._symbolic_identities[name] = None
-            # Compile the symbolic expression into a fast NumPy callable via
-            # lambdify (used for documentation/telemetry of the law itself;
-            # the state evaluation goes through the solver-provided evaluator
-            # so the verifier stays domain-agnostic).
             syms = law.get("symbols", ())
             plain_syms = tuple(s.atoms(sp.Symbol) for s in syms) if syms else ()
             try:
@@ -702,33 +767,41 @@ class SymbolicVerifier:
 
     # ------------------------------------------------------------------ main
     def verify(self, state: SimulationState) -> dict:
-        """Evaluate every symbolic law against ``state``.
-
-        Returns
-        -------
-        dict : {'is_valid': bool, 'max_residual': float, 'laws_checked': list}
-            plus a per-law breakdown for the report.
-        """
+        """Evaluate the plugin-supplied numerical residual for every law."""
         laws_checked: List[dict] = []
         max_residual = 0.0
         is_valid = True
 
         for name, law in self.laws.items():
             evaluator: Callable[[SimulationState], np.ndarray] = law["evaluator"]
-            residual_field = np.asarray(evaluator(state), dtype=float)
-            if residual_field.ndim == 0:
-                residual_field = np.full_like(state.fields[next(iter(state.fields))],
-                                              float(residual_field))
-            inf_norm = float(np.max(np.abs(residual_field))) \
-                if residual_field.size else 0.0
-            ok = math.isfinite(inf_norm) and inf_norm <= self.rel_tol
+            error_message = None
+            try:
+                residual_field = np.asarray(evaluator(state), dtype=float)
+                if residual_field.size == 0:
+                    inf_norm = 0.0
+                elif not np.all(np.isfinite(residual_field)):
+                    inf_norm = _INVALID_RESIDUAL
+                    error_message = "residual contains non-finite values"
+                else:
+                    inf_norm = float(np.max(np.abs(residual_field)))
+                    if not math.isfinite(inf_norm):
+                        inf_norm = _INVALID_RESIDUAL
+                        error_message = "residual norm is non-finite"
+            except Exception as exc:
+                inf_norm = _INVALID_RESIDUAL
+                error_message = f"residual evaluator failed: {type(exc).__name__}: {exc}"
+
+            ok = error_message is None and inf_norm <= self.rel_tol
             is_valid = is_valid and ok
             max_residual = max(max_residual, inf_norm)
-            laws_checked.append({
+            detail = {
                 "law": name,
                 "residual_inf_norm": inf_norm,
                 "passed": ok,
-            })
+            }
+            if error_message is not None:
+                detail["error"] = error_message
+            laws_checked.append(detail)
 
         return {
             "is_valid": is_valid,
@@ -759,7 +832,8 @@ class ExperimentReport:
     halted_reason: Optional[str]
     final_time: float
     n_steps: int
-    final_state_summary: Dict[str, float]          # field -> inf-norm
+    final_state_summary: Dict[str, Optional[float]]  # field -> max absolute value
+    final_state_min_summary: Dict[str, Optional[float]] # field -> minimum value
     verification: dict                             # last verifier verdict
     verification_history_min_residual: float
     verification_history_max_residual: float
@@ -775,6 +849,7 @@ class ExperimentReport:
             "final_time": self.final_time,
             "n_steps": self.n_steps,
             "final_state_summary": self.final_state_summary,
+            "final_state_min_summary": self.final_state_min_summary,
             "verification": self.verification,
             "verification_history_min_residual":
                 self.verification_history_min_residual,
@@ -808,36 +883,34 @@ class FurqanOrchestrator:
     # ------------------------------------------------------------ execution
     def run_experiment(self, solver_name: str, params: dict,
                        total_time: float, target_dt: float,
-                       rel_tol: float = DEFAULT_REL_TOL) -> ExperimentReport:
-        """Instantiate, integrate, stabilise, and audit a physics module.
-
-        Steps
-        -----
-        1. Build solver + verifier from the registry.
-        2. Adaptive time loop toward ``total_time``:
-           a. CFL governor shrinks ``dt`` whenever the solver's own stability
-              bound says the requested step is too aggressive.
-           b. After each step, inspect ``state.is_stable``; on breach raise a
-              structured :class:`SimulationBlowupError` (caught here and
-              converted into a halted-but-complete report).
-           c. Run the symbolic audit on the fresh state.
-        3. Compare against the analytic reference (Taylor-Green) when offered.
-        """
+                       rel_tol: float = DEFAULT_REL_TOL,
+                       max_steps: int = MAX_EXPERIMENT_STEPS) -> ExperimentReport:
+        """Integrate and audit every state under a hard computational budget."""
         if solver_name not in self._registry:
             raise KeyError(
                 f"Unknown solver '{solver_name}'. Registered: {self.available_solvers}")
-        if total_time <= 0.0:
-            raise ValueError("total_time must be positive.")
-        if target_dt <= 0.0:
-            raise ValueError("target_dt must be positive.")
+        if not isinstance(params, dict):
+            raise ValueError("params must be a dictionary.")
+        total_time = _positive_finite("total_time", total_time)
+        target_dt = _positive_finite("target_dt", target_dt)
+        rel_tol = _positive_finite("rel_tol", rel_tol)
+        try:
+            parsed_max_steps = int(max_steps)
+            max_steps_numeric = float(max_steps)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("max_steps must be an integer within the supported limit.") from exc
+        if (isinstance(max_steps, bool) or not math.isfinite(max_steps_numeric)
+                or max_steps_numeric != parsed_max_steps
+                or parsed_max_steps < 1 or parsed_max_steps > MAX_EXPERIMENT_STEPS):
+            raise ValueError(
+                f"max_steps must be an integer between 1 and {MAX_EXPERIMENT_STEPS}.")
 
         cls = self._registry[solver_name]
-        nx = int(params.get("nx", 64))
-        ny = int(params.get("ny", 64))
-        Lx = float(params.get("Lx", 2.0 * math.pi if solver_name == "navier_stokes"
-                              else 1.0))
-        Ly = float(params.get("Ly", 2.0 * math.pi if solver_name == "navier_stokes"
-                              else 1.0))
+        nx = _grid_size("nx", params.get("nx", 64))
+        ny = _grid_size("ny", params.get("ny", 64))
+        default_length = 2.0 * math.pi if solver_name == "navier_stokes" else 1.0
+        Lx = _positive_finite("Lx", params.get("Lx", default_length))
+        Ly = _positive_finite("Ly", params.get("Ly", default_length))
 
         solver = cls(nx=nx, ny=ny, Lx=Lx, Ly=Ly, params=params)
         verifier = SymbolicVerifier(solver, rel_tol=rel_tol)
@@ -845,70 +918,134 @@ class FurqanOrchestrator:
         log: List[StabilityLogEntry] = []
         residuals: List[float] = []
         last_verification: dict = {}
-        t = 0.0
+        state = solver.get_state()
+        t = float(state.time)
         n_steps = 0
-        dt = float(target_dt)
+        dt = target_dt
         halted_reason: Optional[str] = None
-        max_reductions = 40  # refuse pathological infinite halving loops
+        max_reductions = 40
+        current_limit: Optional[float] = None
 
         try:
-            while t < total_time - 1e-12:
-                # ---- CFL governor (adaptive time stepping) ---------------
-                limit = solver.cfl_time_step()
-                if limit is not None and dt > limit:
-                    dt = max(limit, dt * 0.5)
-                    log.append(StabilityLogEntry(t, dt, _peek_velocity(solver),
-                                                 limit, "reduce_dt"))
-                    if max_reductions <= 0:
+            # Audit initial conditions too; the first step cannot hide a bad
+            # initial field or an invalid plugin-supplied residual.
+            if not state.is_stable:
+                raise SimulationBlowupError(
+                    "Initial solver state is non-finite or exceeds the stability ceiling.",
+                    solver=solver_name, time=t, max_velocity=state.max_velocity,
+                    dt_attempted=dt)
+            last_verification = verifier.verify(state)
+            residuals.append(last_verification["max_residual"])
+            if not last_verification["is_valid"]:
+                raise VerificationViolation(
+                    solver=solver_name, time=t, verdict=last_verification)
+
+            while t < total_time:
+                if n_steps >= parsed_max_steps:
+                    raise SimulationBlowupError(
+                        f"Maximum step budget ({parsed_max_steps}) exhausted before "
+                        f"reaching total_time={total_time}.",
+                        solver=solver_name, time=t,
+                        max_velocity=_peek_velocity(solver), dt_attempted=dt)
+
+                # ---- CFL governor -----------------------------------------
+                current_limit = solver.cfl_time_step()
+                if current_limit is not None:
+                    try:
+                        current_limit = float(current_limit)
+                    except (TypeError, ValueError, OverflowError) as exc:
                         raise SimulationBlowupError(
-                            "CFL governor could not find a stable time step.",
+                            "Solver returned an invalid CFL time-step limit.",
+                            solver=solver_name, time=t,
+                            max_velocity=_peek_velocity(solver), dt_attempted=dt) from exc
+                    if math.isnan(current_limit) or current_limit <= 0.0:
+                        raise SimulationBlowupError(
+                            "Solver returned a non-positive or NaN CFL time-step limit.",
                             solver=solver_name, time=t,
                             max_velocity=_peek_velocity(solver), dt_attempted=dt)
-                    max_reductions -= 1
-                    continue
+                    if dt > current_limit:
+                        if max_reductions <= 0:
+                            raise SimulationBlowupError(
+                                "CFL governor could not find a stable time step.",
+                                solver=solver_name, time=t,
+                                max_velocity=_peek_velocity(solver), dt_attempted=dt)
+                        dt = min(dt * 0.5, current_limit)
+                        if not math.isfinite(dt) or dt <= 0.0:
+                            raise SimulationBlowupError(
+                                "CFL governor produced an invalid time step.",
+                                solver=solver_name, time=t,
+                                max_velocity=_peek_velocity(solver), dt_attempted=dt)
+                        max_reductions -= 1
+                        log.append(StabilityLogEntry(
+                            t, dt, _peek_velocity(solver), current_limit, "reduce_dt"))
+                        continue
 
-                # Never overshoot the requested final time.
+                # Never overshoot final time or accept a step too small to
+                # advance the floating-point clock.
                 dt_eff = min(dt, total_time - t)
+                if not math.isfinite(dt_eff) or dt_eff <= 0.0 or t + dt_eff <= t:
+                    raise SimulationBlowupError(
+                        "Requested time step cannot advance simulation time.",
+                        solver=solver_name, time=t,
+                        max_velocity=_peek_velocity(solver), dt_attempted=dt_eff)
+
                 solver.step(dt_eff)
                 n_steps += 1
-
+                previous_t = t
                 state = solver.get_state()
-                t = state.time
+                t = float(state.time)
+                if not math.isfinite(t) or t <= previous_t:
+                    raise SimulationBlowupError(
+                        "Solver time did not advance monotonically.",
+                        solver=solver_name, time=previous_t,
+                        max_velocity=state.max_velocity, dt_attempted=dt_eff)
 
-                # ---- stability sentinel -----------------------------------
+                # ---- stability sentinel ----------------------------------
                 if not state.is_stable:
                     raise SimulationBlowupError(
-                        f"Numerical blow-up detected: |u|_max = "
-                        f"{state.max_velocity:.3e} exceeded the physical "
-                        f"ceiling {BLOWUP_VELOCITY_LIMIT:.1e} (or became "
-                        f"non-finite). Simulation gracefully halted.",
+                        f"Numerical state became non-finite or exceeded the "
+                        f"stability ceiling {BLOWUP_VELOCITY_LIMIT:.1e}.",
                         solver=solver_name, time=t,
                         max_velocity=state.max_velocity, dt_attempted=dt_eff,
                         diagnostics={"field_inf_norms": {
-                            k: float(np.max(np.abs(v)))
-                            for k, v in state.fields.items()}})
+                            key: _finite_or_none(np.max(np.abs(value)))
+                            for key, value in state.fields.items()}})
 
-                # ---- symbolic audit ---------------------------------------
+                # ---- residual audit --------------------------------------
                 verdict = verifier.verify(state)
                 residuals.append(verdict["max_residual"])
                 last_verification = verdict
-                log.append(StabilityLogEntry(t, dt_eff, state.max_velocity,
-                                             limit, "accept"))
-        except SimulationBlowupError as exc:
-            halted_reason = str(exc)
-            # Structured, non-crashing exit path.
-            state = solver.get_state()
+                log.append(StabilityLogEntry(
+                    t, dt_eff, state.max_velocity, current_limit, "accept"))
+                if not verdict["is_valid"]:
+                    raise VerificationViolation(
+                        solver=solver_name, time=t, verdict=verdict)
 
-        # ---- analytic (Taylor-Green) error telemetry, when available ------
-        analytic_error: Optional[Dict[str, float]] = None
+        except (SimulationBlowupError, VerificationViolation) as exc:
+            halted_reason = str(exc)
+            state = solver.get_state()
+            log.append(StabilityLogEntry(
+                float(state.time), dt, _peek_velocity(solver),
+                current_limit if current_limit is not None
+                and math.isfinite(current_limit) else None,
+                "halt"))
+
+        analytic_error: Optional[Dict[str, Optional[float]]] = None
         ref = solver.analytic_reference()
         if ref is not None:
-            cur = state.fields
             analytic_error = {
-                key: float(np.max(np.abs(cur[key] - ref[key])))
-                for key in ref if key in cur}
+                key: _finite_or_none(np.max(np.abs(state.fields[key] - ref[key])))
+                for key in ref if key in state.fields
+            }
 
-        summary = {k: float(np.max(np.abs(v))) for k, v in state.fields.items()}
+        summary = {
+            key: _finite_or_none(np.max(np.abs(value)))
+            for key, value in state.fields.items()
+        }
+        minimum_summary = {
+            key: _finite_or_none(np.min(value))
+            for key, value in state.fields.items()
+        }
         report = ExperimentReport(
             solver_name=solver_name,
             completed=halted_reason is None,
@@ -916,9 +1053,10 @@ class FurqanOrchestrator:
             final_time=float(state.time),
             n_steps=n_steps,
             final_state_summary=summary,
+            final_state_min_summary=minimum_summary,
             verification=last_verification,
-            verification_history_min_residual=min(residuals) if residuals else float("nan"),
-            verification_history_max_residual=max(residuals) if residuals else float("nan"),
+            verification_history_min_residual=min(residuals) if residuals else 0.0,
+            verification_history_max_residual=max(residuals) if residuals else 0.0,
             analytic_error=analytic_error,
             stability_log=log,
         )
@@ -940,4 +1078,5 @@ __all__ = [
     "SymbolicVerifier", "FurqanOrchestrator", "ExperimentReport",
     "SimulationBlowupError", "VerificationViolation", "StabilityLogEntry",
     "BLOWUP_VELOCITY_LIMIT", "CFL_NUMBER_LIMIT", "DEFAULT_REL_TOL",
+    "MAX_EXPERIMENT_STEPS",
 ]

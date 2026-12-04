@@ -91,8 +91,11 @@ def test_reaction_diffusion(orch: FurqanOrchestrator) -> None:
     assert per_law["total_mass_integral_conservation"] < 1e-8, per_law
     assert per_law["reaction_kinetics_balance"] < 1e-12, per_law
     # Non-negativity of matter is a hard physical invariant of the plugin.
-    assert min(report.final_state_summary["U"],
-               report.final_state_summary["V"]) >= 0.0
+    # Check actual field minima (max-absolute summaries cannot establish this).
+    assert report.final_state_min_summary["U"] is not None
+    assert report.final_state_min_summary["V"] is not None
+    assert report.final_state_min_summary["U"] >= 0.0
+    assert report.final_state_min_summary["V"] >= 0.0
     print(f"3. Reaction-Diffusion t=2.0: steps={report.n_steps}, "
           f"mass-law residual={per_law['total_mass_integral_conservation']:.2e} "
           f"(<1e-8), kinetics identity="
@@ -175,6 +178,71 @@ def test_blowup_guard(orch: FurqanOrchestrator) -> None:
           f"finite (completed={rep_ok.completed}) {PASS}")
 
 
+def test_audit_and_nonfinite_guards(orch: FurqanOrchestrator) -> None:
+    """A failed audit or any non-finite field must halt rather than pass."""
+
+    class _BadAuditNS(NavierStokesSolver):
+        def get_symbolic_laws(self) -> dict:
+            laws = super().get_symbolic_laws()
+            first_law = next(iter(laws))
+            laws[first_law]["evaluator"] = (
+                lambda state: np.ones_like(state.fields["u"]))
+            return laws
+
+    audit_orch = FurqanOrchestrator()
+    audit_orch.register_solver("bad_audit", _BadAuditNS)
+    failed = audit_orch.run_experiment(
+        "bad_audit", {"nx": 8, "ny": 8, "nu": 0.01},
+        total_time=0.01, target_dt=1e-3)
+    assert not failed.completed, "a failed symbolic audit was reported as complete"
+    assert failed.n_steps == 0, "invalid initial state should be rejected before stepping"
+    assert not failed.verification["is_valid"]
+    assert "symbolic verification failed" in failed.halted_reason.lower()
+
+    ns = NavierStokesSolver(16, 16, 2 * math.pi, 2 * math.pi, {"nu": 0.01})
+    ns.p[0, 0] = np.nan
+    assert not ns.get_state().is_stable, "NaN pressure escaped the NS sentinel"
+
+    rd = ReactionDiffusionSolver(16, 16, 1.0, 1.0, {})
+    rd.V[0, 0] = np.nan
+    assert not rd.get_state().is_stable, "NaN V concentration escaped the RD sentinel"
+
+    try:
+        NavierStokesSolver(16, 16, 1.0, 1.0, {"nu": float("nan")})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("NaN viscosity should be rejected")
+
+    try:
+        rd.step(float("nan"))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("NaN time step should be rejected")
+
+    print("5. Audit failure, non-finite fields, and invalid numeric inputs are rejected " + PASS)
+
+
+def test_time_and_resource_guards(orch: FurqanOrchestrator) -> None:
+    """Tiny positive times work; runaway work is bounded by a step budget."""
+    tiny = orch.run_experiment(
+        "reaction_diffusion",
+        {"nx": 8, "ny": 8, "Lx": 1.0, "Ly": 1.0},
+        total_time=1e-13, target_dt=1e-13)
+    assert tiny.completed
+    assert abs(tiny.final_time - 1e-13) < 1e-25
+
+    limited = orch.run_experiment(
+        "reaction_diffusion",
+        {"nx": 8, "ny": 8, "Lx": 1.0, "Ly": 1.0},
+        total_time=0.01, target_dt=1e-3, max_steps=1)
+    assert not limited.completed
+    assert limited.n_steps == 1
+    assert "step budget" in limited.halted_reason.lower()
+    print("6. Tiny-time integration and maximum-step resource guard " + PASS)
+
+
 def test_api_layer() -> None:
     """Step 5: FastAPI contract smoke test (no network sockets needed)."""
     try:
@@ -246,6 +314,8 @@ def main() -> int:
     test_navier_stokes(orch)
     test_reaction_diffusion(orch)
     test_blowup_guard(orch)
+    test_audit_and_nonfinite_guards(orch)
+    test_time_and_resource_guards(orch)
     test_api_layer()
     print("\nFurqan Universal Core Verified. Ready for deployment.")
     return 0

@@ -30,11 +30,12 @@ import time
 from typing import Any, Dict, Optional
 
 from fastapi import FastAPI, HTTPException, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from furqan_engine import (
     BLOWUP_VELOCITY_LIMIT,
     DEFAULT_REL_TOL,
+    MAX_EXPERIMENT_STEPS,
     FurqanOrchestrator,
     NavierStokesSolver,
     ReactionDiffusionSolver,
@@ -67,6 +68,8 @@ class SolverParams(BaseModel):
     """Grid + physics parameters. Field validity is enforced here so the
     engine only ever sees numerically sane input."""
 
+    model_config = ConfigDict(extra="forbid")
+
     nx: int = Field(64, ge=8, le=512, description="Cells in x (periodic).")
     ny: int = Field(64, ge=8, le=512, description="Cells in y (periodic).")
     Lx: Optional[float] = Field(None, gt=0.0, le=100.0,
@@ -88,6 +91,8 @@ class SolverParams(BaseModel):
 class SimulationRequest(BaseModel):
     """POST /simulate body."""
 
+    model_config = ConfigDict(extra="forbid")
+
     solver_name: str = Field(..., description="'navier_stokes' or 'reaction_diffusion'.")
     params: SolverParams = Field(default_factory=SolverParams)
     total_time: float = Field(..., gt=0.0, le=100.0,
@@ -97,6 +102,9 @@ class SimulationRequest(BaseModel):
                                          "governor may shrink it.")
     rel_tol: float = Field(DEFAULT_REL_TOL, gt=0.0, le=1.0,
                            description="Symbolic-audit residual tolerance.")
+    max_steps: int = Field(
+        MAX_EXPERIMENT_STEPS, ge=1, le=MAX_EXPERIMENT_STEPS,
+        description="Hard upper bound on computational steps for this request.")
 
     @field_validator("solver_name")
     @classmethod
@@ -121,7 +129,8 @@ class ExperimentReportResponse(BaseModel):
     halted_reason: Optional[str]
     final_time: float
     n_steps: int
-    final_state_summary: Dict[str, float]
+    final_state_summary: Dict[str, Optional[float]]
+    final_state_min_summary: Dict[str, Optional[float]]
     verification: Dict[str, Any]
     verification_history_min_residual: float
     verification_history_max_residual: float
@@ -182,6 +191,7 @@ def simulate(req: SimulationRequest) -> ExperimentReportResponse:
             total_time=req.total_time,
             target_dt=req.target_dt,
             rel_tol=req.rel_tol,
+            max_steps=req.max_steps,
         )
     except SimulationBlowupError as exc:
         # Structured physical error -> 422 Unprocessable Entity.
