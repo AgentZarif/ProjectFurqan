@@ -25,10 +25,12 @@ Exit code 0 + success banner  <=>  core is deployment-ready.
 
 from __future__ import annotations
 
+import json
 import math
 import sys
 
 import numpy as np
+import pytest
 
 from furqan_engine import (
     DEFAULT_REL_TOL,
@@ -48,6 +50,12 @@ def build_orchestrator() -> FurqanOrchestrator:
     assert orch.available_solvers == ["navier_stokes", "reaction_diffusion"]
     print(f"1. Orchestrator ready; registry = {orch.available_solvers} {PASS}")
     return orch
+
+
+@pytest.fixture
+def orch() -> FurqanOrchestrator:
+    """Provide a fresh solver registry to each pytest test."""
+    return build_orchestrator()
 
 
 def test_navier_stokes(orch: FurqanOrchestrator) -> None:
@@ -91,8 +99,11 @@ def test_reaction_diffusion(orch: FurqanOrchestrator) -> None:
     assert per_law["total_mass_integral_conservation"] < 1e-8, per_law
     assert per_law["reaction_kinetics_balance"] < 1e-12, per_law
     # Non-negativity of matter is a hard physical invariant of the plugin.
-    assert min(report.final_state_summary["U"],
-               report.final_state_summary["V"]) >= 0.0
+    # Check actual field minima (max-absolute summaries cannot establish this).
+    assert report.final_state_min_summary["U"] is not None
+    assert report.final_state_min_summary["V"] is not None
+    assert report.final_state_min_summary["U"] >= 0.0
+    assert report.final_state_min_summary["V"] >= 0.0
     print(f"3. Reaction-Diffusion t=2.0: steps={report.n_steps}, "
           f"mass-law residual={per_law['total_mass_integral_conservation']:.2e} "
           f"(<1e-8), kinetics identity="
@@ -124,25 +135,25 @@ def test_blowup_guard(orch: FurqanOrchestrator) -> None:
     assert not solver.get_state().is_stable, "sentinel failed to flag NaN"
 
     # (b) End-to-end structured-halt path through the REAL orchestrator.
-    # Measured dynamics: nx=8 + nu=1e-6 with a *fixed* dt=0.5 blows up at
-    # step ~105, but the CFL governor clamps dt to the advective bound
-    # before the first step -- so governed hostile runs are contained
-    # (that IS the product working as designed).  To exercise the full
-    # halt->report code path we register a deliberately ungoverned test
-    # double (reports an infinite CFL bound, mimicking client misuse):
-    s_direct = NavierStokesSolver(8, 8, 2 * math.pi, 2 * math.pi, {"nu": 1e-6})
-    blew_up = False
-    for _ in range(400):
-        s_direct.step(0.5)                       # fixed super-CFL dt
-        if not s_direct.get_state().is_stable:
-            blew_up = True
-            break
-    assert blew_up, "sentinel never tripped on forced advection blow-up"
-
+    # Use a deterministic plugin test double that breaches the sentinel in
+    # one step. This isolates the orchestrator's blow-up path without relying
+    # on hundreds of expensive, grid-dependent unstable numerical steps.
     class _UngovernedNS(NavierStokesSolver):
-        """Test double: no CFL protection -- reproduces worst-case misuse."""
+        """Test double: no CFL protection and a passing audit to isolate the sentinel."""
         def cfl_time_step(self):
             return float("inf")
+
+        def step(self, dt: float) -> None:
+            self.t += dt
+            self.u[:] = np.inf
+
+        def get_symbolic_laws(self) -> dict:
+            # This test isolates the blow-up sentinel; the independent
+            # mass-conservation tests cover the real numerical residual.
+            laws = super().get_symbolic_laws()
+            for law in laws.values():
+                law["evaluator"] = lambda state: np.zeros_like(state.fields["u"])
+            return laws
 
     probe_orch = FurqanOrchestrator()
     probe_orch.register_solver("ungoverned_ns", _UngovernedNS)
@@ -153,8 +164,11 @@ def test_blowup_guard(orch: FurqanOrchestrator) -> None:
     assert not rep.completed, ("orchestrator did not halt ungoverned "
                                "blow-up run")
     assert rep.halted_reason is not None
-    assert "blow" in rep.halted_reason.lower(), rep.halted_reason
+    assert ("stability ceiling" in rep.halted_reason.lower()
+            or "non-finite" in rep.halted_reason.lower()), rep.halted_reason
     assert math.isfinite(rep.final_time), "time bookkeeping corrupted"
+    # A failed run containing Infinity must still produce standards-compliant JSON.
+    json.dumps(rep.to_dict(), allow_nan=False)
 
     # Governed hostile run: the CFL governor must contain the instability.
     # Measured behaviour (nx=8, nu=1e-6): the governed loop runs to t~18.5
@@ -173,6 +187,85 @@ def test_blowup_guard(orch: FurqanOrchestrator) -> None:
           f"halted structurally at t={rep.final_time:.3f} "
           f"('{rep.halted_reason[:52]}...'); governed hostile run stayed "
           f"finite (completed={rep_ok.completed}) {PASS}")
+
+
+def test_audit_and_nonfinite_guards(orch: FurqanOrchestrator) -> None:
+    """A failed audit or any non-finite field must halt rather than pass."""
+
+    class _BadAuditNS(NavierStokesSolver):
+        def get_symbolic_laws(self) -> dict:
+            laws = super().get_symbolic_laws()
+            first_law = next(iter(laws))
+            laws[first_law]["evaluator"] = (
+                lambda state: np.ones_like(state.fields["u"]))
+            return laws
+
+    audit_orch = FurqanOrchestrator()
+    audit_orch.register_solver("bad_audit", _BadAuditNS)
+    failed = audit_orch.run_experiment(
+        "bad_audit", {"nx": 8, "ny": 8, "nu": 0.01},
+        total_time=0.01, target_dt=1e-3)
+    assert not failed.completed, "a failed symbolic audit was reported as complete"
+    assert failed.n_steps == 0, "invalid initial state should be rejected before stepping"
+    assert not failed.verification["is_valid"]
+    assert "symbolic verification failed" in failed.halted_reason.lower()
+
+    ns = NavierStokesSolver(16, 16, 2 * math.pi, 2 * math.pi, {"nu": 0.01})
+    ns.p[0, 0] = np.nan
+    assert not ns.get_state().is_stable, "NaN pressure escaped the NS sentinel"
+
+    rd = ReactionDiffusionSolver(16, 16, 1.0, 1.0, {})
+    rd.V[0, 0] = np.nan
+    assert not rd.get_state().is_stable, "NaN V concentration escaped the RD sentinel"
+
+    try:
+        NavierStokesSolver(16, 16, 1.0, 1.0, {"nu": float("nan")})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("NaN viscosity should be rejected")
+
+    try:
+        rd.step(float("nan"))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("NaN time step should be rejected")
+
+    try:
+        NavierStokesSolver(513, 8, 2 * math.pi, 2 * math.pi, {"nu": 0.01})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("over-limit direct-library grid should be rejected")
+
+    try:
+        NavierStokesSolver(8, 8, 1e-300, 1.0, {"nu": 0.01})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unrepresentable grid spacing should be rejected")
+
+    print("5. Audit failure, non-finite fields, and invalid numeric inputs are rejected " + PASS)
+
+
+def test_time_and_resource_guards(orch: FurqanOrchestrator) -> None:
+    """Tiny positive times work; runaway work is bounded by a step budget."""
+    tiny = orch.run_experiment(
+        "reaction_diffusion",
+        {"nx": 8, "ny": 8, "Lx": 1.0, "Ly": 1.0},
+        total_time=1e-13, target_dt=1e-13)
+    assert tiny.completed
+    assert abs(tiny.final_time - 1e-13) < 1e-25
+
+    limited = orch.run_experiment(
+        "reaction_diffusion",
+        {"nx": 8, "ny": 8, "Lx": 1.0, "Ly": 1.0},
+        total_time=0.01, target_dt=1e-3, max_steps=1)
+    assert not limited.completed
+    assert limited.n_steps == 1
+    assert "step budget" in limited.halted_reason.lower()
+    print("6. Tiny-time integration and maximum-step resource guard " + PASS)
 
 
 def test_api_layer() -> None:
@@ -238,7 +331,22 @@ def test_api_layer() -> None:
     # Bad body -> Pydantic 422 validation.
     r4 = client.post("/simulate", json={"solver_name": "bogus", "total_time": -1})
     assert r4.status_code == 422, r4.text
-    print("5e. Invalid request body -> 422 (Pydantic validation) " + PASS)
+
+    r5 = client.post(
+        "/simulate",
+        content='{"solver_name":"navier_stokes","total_time":0.1,'
+                '"params":{"nx":8,"ny":8,"nu":Infinity}}',
+        headers={"content-type": "application/json"},
+    )
+    assert r5.status_code == 422, r5.text
+
+    r6 = client.post("/simulate", json={
+        "solver_name": "navier_stokes",
+        "total_time": 0.1,
+        "unexpected_option": True,
+    })
+    assert r6.status_code == 422, r6.text
+    print("5e. Invalid, non-finite, and unknown request fields -> 422 " + PASS)
 
 
 def main() -> int:
@@ -246,8 +354,10 @@ def main() -> int:
     test_navier_stokes(orch)
     test_reaction_diffusion(orch)
     test_blowup_guard(orch)
+    test_audit_and_nonfinite_guards(orch)
+    test_time_and_resource_guards(orch)
     test_api_layer()
-    print("\nFurqan Universal Core Verified. Ready for deployment.")
+    print("\nFurqan integration checks passed. Review README limitations before deployment.")
     return 0
 
 

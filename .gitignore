@@ -1,5 +1,26 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Build and package artifacts
+build/
+dist/
+*.egg-info/
+
+# Test and coverage artifacts
+.coverage
+htmlcov/
+
+# LaTeX build artifacts
 paper/*.aux
 paper/*.log
 paper/*.out
 paper/*.toc
-__pycache__/
