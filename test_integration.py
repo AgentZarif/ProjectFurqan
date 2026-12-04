@@ -329,11 +329,12 @@ def test_api_layer() -> None:
     r4 = client.post("/simulate", json={"solver_name": "bogus", "total_time": -1})
     assert r4.status_code == 422, r4.text
 
-    r5 = client.post("/simulate", json={
-        "solver_name": "navier_stokes",
-        "total_time": 0.1,
-        "params": {"nx": 8, "ny": 8, "nu": float("inf")},
-    })
+    r5 = client.post(
+        "/simulate",
+        content='{"solver_name":"navier_stokes","total_time":0.1,'
+                '"params":{"nx":8,"ny":8,"nu":Infinity}}',
+        headers={"content-type": "application/json"},
+    )
     assert r5.status_code == 422, r5.text
 
     r6 = client.post("/simulate", json={
