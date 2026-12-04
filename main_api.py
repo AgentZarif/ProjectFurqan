@@ -1,8 +1,8 @@
 """
-Furqan Universal -- Commercial API Layer (The Startup Shell)
+Furqan Universal -- Research API Layer
 ============================================================
 
-Exposes a local REST interface to the research engine using FastAPI and
+Exposes a local REST interface to the research prototype using FastAPI and
 Pydantic v2. It is not a production-secured public service.
 
 Endpoints
@@ -59,7 +59,7 @@ app = FastAPI(
         "Runs include finite-state checks and plugin-supplied numerical "
         "residual audits; these are not formal proofs of solver correctness."
     ),
-    version="1.1.0",
+    version="1.2.0",
 )
 
 
@@ -187,7 +187,7 @@ _STARTED_AT = time.time()
 def health() -> HealthResponse:
     return HealthResponse(
         status="ok",
-        engine="furqan_universal_core_v1",
+        engine="furqan_universal_core_v1.2.0",
         registered_solvers=orchestrator.available_solvers,
         blowup_velocity_limit=BLOWUP_VELOCITY_LIMIT,
         default_rel_tol=DEFAULT_REL_TOL,
@@ -244,7 +244,7 @@ def simulate(req: SimulationRequest) -> ExperimentReportResponse:
     # A halted experiment is still a valid HTTP answer (200) but flagged;
     # clients that prefer strictness can key off ``completed == False``.
     if not payload["completed"]:
-        # Surface the physics failure loudly for commercial SLAs: 422.
+        # Return a structured non-success status for a halted experiment.
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={

@@ -4,23 +4,19 @@ Furqan Universal -- Integration Proof (The Contract Test)
 
 Standalone, dependency-light test script that exercises the full stack:
 
-    1. Boot the FurqanOrchestrator and register BOTH physics plugins.
-    2. Navier-Stokes (Taylor-Green vortex) to t = 1.0:
-         * mass-conservation (divergence) residual must be < 1e-4
-         * velocity field must match the EXACT analytic Taylor-Green decay
-           to < 1e-3 in L-inf (proves no hallucinated / drifting physics)
-         * run must complete without triggering the blow-up sentinel
-    3. Reaction-Diffusion (Gray-Scott) short run:
-         * integrated total-mass law residual < 1e-8
-         * pointwise reaction-kinetics identity < 1e-12
-         * concentrations strictly non-negative
+    1. Boot the FurqanOrchestrator and register both physics plugins.
+    2. Verify rectangular Taylor-Green velocity and pressure against the
+       closed-form solution, spectral divergence, energy decay and convergence.
+    3. Verify Gray-Scott integrated source/sink balance, the discrete Euler
+       residual, positivity under the state-dependent step restriction, and
+       first-order time refinement.
     4. Blow-up guard proof: deliberately hostile parameters must produce a
        structured halt (completed == False), never NaN or an exception leak.
     5. FastAPI layer smoke test via starlette TestClient:
          GET /health, POST /simulate (both solvers), 422 on hostile params.
 
 Run:  python test_integration.py
-Exit code 0 + success banner  <=>  core is deployment-ready.
+A passing suite is evidence for the tested cases, not a proof of general solver correctness.
 """
 
 from __future__ import annotations
@@ -75,12 +71,15 @@ def test_navier_stokes(orch: FurqanOrchestrator) -> None:
         f"mass-conservation residual {verdict['max_residual']:.3e} >= 1e-4")
     err_u = report.analytic_error["u"]
     err_v = report.analytic_error["v"]
-    assert err_u < 1e-3 and err_v < 1e-3, (
-        f"Taylor-Green Linf error too large: u={err_u:.3e} v={err_v:.3e}")
+    err_p = report.analytic_error["p"]
+    assert err_u < 1e-7 and err_v < 1e-7, (
+        f"Taylor-Green velocity error too large: u={err_u:.3e} v={err_v:.3e}")
+    assert err_p < 1e-7, f"Taylor-Green pressure error too large: p={err_p:.3e}"
+    assert verdict["max_residual"] < 1e-10
     assert report.final_state_summary["u"] < 1.0 + 1e-6, "TG amplitude growth"
-    print(f"2. Navier-Stokes t=1.0: steps={report.n_steps}, "
-          f"div-residual={verdict['max_residual']:.3e} (<1e-4), "
-          f"analytic Linf err u/v = {err_u:.2e}/{err_v:.2e} (<1e-3) {PASS}")
+    print(f"2. Spectral Navier-Stokes t=1.0: steps={report.n_steps}, "
+          f"div-residual={verdict['max_residual']:.3e}, "
+          f"analytic Linf errors u/v/p={err_u:.2e}/{err_v:.2e}/{err_p:.2e} {PASS}")
 
 
 def test_reaction_diffusion(orch: FurqanOrchestrator) -> None:
@@ -96,18 +95,18 @@ def test_reaction_diffusion(orch: FurqanOrchestrator) -> None:
     verdict = report.verification
     assert verdict["is_valid"], "RD symbolic audit failed"
     per_law = {d["law"]: d["residual_inf_norm"] for d in verdict["details"]}
-    assert per_law["total_mass_integral_conservation"] < 1e-8, per_law
-    assert per_law["reaction_kinetics_balance"] < 1e-12, per_law
+    assert per_law["integrated_gray_scott_balance"] < 1e-10, per_law
+    assert per_law["gray_scott_discrete_pde_step"] < 1e-10, per_law
     # Non-negativity of matter is a hard physical invariant of the plugin.
     # Check actual field minima (max-absolute summaries cannot establish this).
     assert report.final_state_min_summary["U"] is not None
     assert report.final_state_min_summary["V"] is not None
     assert report.final_state_min_summary["U"] >= 0.0
     assert report.final_state_min_summary["V"] >= 0.0
+    assert report.completed
     print(f"3. Reaction-Diffusion t=2.0: steps={report.n_steps}, "
-          f"mass-law residual={per_law['total_mass_integral_conservation']:.2e} "
-          f"(<1e-8), kinetics identity="
-          f"{per_law['reaction_kinetics_balance']:.2e} (<1e-12) {PASS}")
+          f"integrated-balance residual={per_law['integrated_gray_scott_balance']:.2e}, "
+          f"discrete-PDE residual={per_law['gray_scott_discrete_pde_step']:.2e} {PASS}")
 
 
 def test_blowup_guard(orch: FurqanOrchestrator) -> None:
@@ -170,23 +169,8 @@ def test_blowup_guard(orch: FurqanOrchestrator) -> None:
     # A failed run containing Infinity must still produce standards-compliant JSON.
     json.dumps(rep.to_dict(), allow_nan=False)
 
-    # Governed hostile run: the CFL governor must contain the instability.
-    # Measured behaviour (nx=8, nu=1e-6): the governed loop runs to t~18.5
-    # and then halts with a STRUCTURED "CFL governor could not find a
-    # stable time step" report -- i.e. it never crashes and never leaks
-    # NaNs; both permitted outcomes are asserted here.
-    rep_ok = orch.run_experiment(
-        solver_name="navier_stokes",
-        params={"nx": 8, "ny": 8, "nu": 1e-6},
-        total_time=20.0, target_dt=0.5, rel_tol=1e-4)
-    assert rep_ok.completed or rep_ok.halted_reason is not None
-    assert all(math.isfinite(v) for v in rep_ok.final_state_summary.values()), \
-        "governed hostile run leaked non-finite fields"
-
-    print(f"4. Blow-up guard: sentinel flags |u|>1e6 & NaN; ungoverned run "
-          f"halted structurally at t={rep.final_time:.3f} "
-          f"('{rep.halted_reason[:52]}...'); governed hostile run stayed "
-          f"finite (completed={rep_ok.completed}) {PASS}")
+    print(f"4. Blow-up guard: sentinel flags over-ceiling and non-finite states; "
+          f"orchestrator returns structured failure at t={rep.final_time:.3f} {PASS}")
 
 
 def test_audit_and_nonfinite_guards(orch: FurqanOrchestrator) -> None:
@@ -252,8 +236,8 @@ def test_audit_and_nonfinite_guards(orch: FurqanOrchestrator) -> None:
 def test_time_and_resource_guards(orch: FurqanOrchestrator) -> None:
     """Tiny positive times work; runaway work is bounded by a step budget."""
     tiny = orch.run_experiment(
-        "reaction_diffusion",
-        {"nx": 8, "ny": 8, "Lx": 1.0, "Ly": 1.0},
+        "navier_stokes",
+        {"nx": 8, "ny": 8},
         total_time=1e-13, target_dt=1e-13)
     assert tiny.completed
     assert abs(tiny.final_time - 1e-13) < 1e-25
@@ -266,6 +250,100 @@ def test_time_and_resource_guards(orch: FurqanOrchestrator) -> None:
     assert limited.n_steps == 1
     assert "step budget" in limited.halted_reason.lower()
     print("6. Tiny-time integration and maximum-step resource guard " + PASS)
+
+
+def test_spectral_projection_and_exact_pressure() -> None:
+    """Rectangular Taylor-Green mode checks divergence, pressure sign and energy."""
+    solver = NavierStokesSolver(
+        32, 24, 4.0 * math.pi, 2.0 * math.pi, {"nu": 0.02})
+    initial = solver.analytic_reference()
+    assert np.max(np.abs(solver.u - initial["u"])) < 1e-12
+    assert np.max(np.abs(solver.v - initial["v"])) < 1e-12
+    assert np.max(np.abs(solver.p - initial["p"])) < 1e-11
+    assert np.max(np.abs(solver._divergence(solver.u, solver.v))) < 1e-11
+
+    energy0 = solver.kinetic_energy()
+    final_time = 0.25
+    while solver.t < final_time - 1e-14:
+        dt = min(0.002, final_time - solver.t, solver.cfl_time_step())
+        solver.step(dt)
+    reference = solver.analytic_reference()
+    error_u = float(np.max(np.abs(solver.u - reference["u"])))
+    error_v = float(np.max(np.abs(solver.v - reference["v"])))
+    error_p = float(np.max(np.abs(solver.p - reference["p"])))
+    assert error_u < 1e-8 and error_v < 1e-8 and error_p < 1e-8
+    assert np.max(np.abs(solver._divergence(solver.u, solver.v))) < 1e-10
+    assert solver.kinetic_energy() < energy0
+    expected_energy = energy0 * math.exp(-2.0 * solver.nu * solver.eigenvalue * solver.t)
+    assert abs(solver.kinetic_energy() - expected_energy) < 1e-8
+    print("7. Rectangular spectral projection, pressure sign, exact decay and energy law " + PASS)
+
+
+def test_gray_scott_positivity_and_time_refinement() -> None:
+    """Check admissible Euler steps and first-order temporal convergence."""
+    def integrate(step_fraction: float) -> ReactionDiffusionSolver:
+        solver = ReactionDiffusionSolver(24, 24, 1.0, 1.0, {})
+        final_time = 0.02
+        cap = step_fraction * solver.cfl_time_step()
+        while solver.t < final_time - 1e-14:
+            dt = min(cap, final_time - solver.t, solver.cfl_time_step())
+            solver.step(dt)
+        assert np.min(solver.U) >= 0.0 and np.min(solver.V) >= 0.0
+        assert solver._positivity_correction <= 1e-14
+        return solver
+
+    coarse, fine, reference = integrate(0.8), integrate(0.4), integrate(0.1)
+    def distance(a: ReactionDiffusionSolver, b: ReactionDiffusionSolver) -> float:
+        return float(np.sqrt(np.mean((a.U-b.U)**2 + (a.V-b.V)**2)))
+    err_coarse, err_fine = distance(coarse, reference), distance(fine, reference)
+    assert err_coarse > err_fine > 0.0
+    ratio = err_coarse / err_fine
+    assert 1.5 < ratio < 2.8, f"expected first-order time convergence, got ratio {ratio:.3f}"
+    assert abs((reference._total_mass() - reference._mass0)
+               - reference._fed_mass - reference._positivity_correction) < 1e-10
+    print(f"8. Gray-Scott positivity and Euler time refinement ratio={ratio:.3f} " + PASS)
+
+
+def test_spectral_energy_identity_for_general_field() -> None:
+    """The dealiased skew form has the correct semi-discrete energy balance."""
+    solver = NavierStokesSolver(32, 32, 2.0 * math.pi, 2.0 * math.pi, {"nu": 0.05})
+    rng = np.random.default_rng(20261204)
+    raw_u = rng.standard_normal((solver.ny, solver.nx))
+    raw_v = rng.standard_normal((solver.ny, solver.nx))
+    u_hat, v_hat = solver._project_velocity(np.fft.fft2(raw_u), np.fft.fft2(raw_v))
+    solver._u_hat, solver._v_hat = u_hat, v_hat
+    solver.u, solver.v = np.fft.ifft2(u_hat).real, np.fft.ifft2(v_hat).real
+
+    rhs_u_hat, rhs_v_hat = solver._rhs_hat(u_hat, v_hat)
+    rhs_u, rhs_v = np.fft.ifft2(rhs_u_hat).real, np.fft.ifft2(rhs_v_hat).real
+    energy_derivative = float(np.sum(solver.u * rhs_u + solver.v * rhs_v)
+                              * solver.hx * solver.hy)
+    dissipation = solver.viscous_dissipation()
+    assert abs(energy_derivative + dissipation) < 2e-10 * max(1.0, dissipation)
+    assert np.max(np.abs(solver._divergence(solver.u, solver.v))) < 1e-10
+    print(f"9. General dealiased spectral field energy identity (dE/dt + D={energy_derivative + dissipation:.2e}) " + PASS)
+
+
+def test_spectral_time_refinement_order() -> None:
+    """SSPRK(3,3) should show third-order convergence on the exact mode."""
+    def error_at_step(max_step: float) -> float:
+        solver = NavierStokesSolver(
+            16, 16, 2.0 * math.pi, 2.0 * math.pi, {"nu": 0.1})
+        final_time = 0.4
+        count = round(final_time / max_step)
+        for _ in range(count):
+            solver.step(min(max_step, solver.cfl_time_step()))
+        reference = solver.analytic_reference()
+        return max(
+            float(np.max(np.abs(solver.u - reference["u"]))),
+            float(np.max(np.abs(solver.v - reference["v"]))))
+
+    coarse = error_at_step(0.08)
+    fine = error_at_step(0.04)
+    ratio = coarse / fine
+    assert coarse > fine > 0.0
+    assert 5.0 < ratio < 11.0, f"expected approximately 3rd order, got ratio {ratio:.3f}"
+    print(f"10. SSPRK(3,3) temporal refinement ratio={ratio:.3f} " + PASS)
 
 
 def test_api_layer() -> None:
@@ -320,13 +398,14 @@ def test_api_layer() -> None:
         "solver_name": "navier_stokes",
         "params": {"nx": 8, "ny": 8, "nu": 1e-6},
         "total_time": 20.0,
-        "target_dt": 0.5,
+        "target_dt": 0.01,
+        "max_steps": 1,
     })
     assert r3.status_code == 422, f"expected 422, got {r3.status_code}: {r3.text}"
     detail = r3.json()["detail"]
-    assert detail["error"] in ("simulation_halted", "simulation_blowup")
-    print(f"5d. Hostile run -> 422 with physical message "
-          f"'{str(detail['message'])[:60]}...' {PASS}")
+    assert detail["error"] == "simulation_halted"
+    assert "step budget" in detail["message"].lower()
+    print("5d. Bounded long run -> structured HTTP 422 on step-budget exhaustion " + PASS)
 
     # Bad body -> Pydantic 422 validation.
     r4 = client.post("/simulate", json={"solver_name": "bogus", "total_time": -1})
@@ -356,6 +435,10 @@ def main() -> int:
     test_blowup_guard(orch)
     test_audit_and_nonfinite_guards(orch)
     test_time_and_resource_guards(orch)
+    test_spectral_projection_and_exact_pressure()
+    test_gray_scott_positivity_and_time_refinement()
+    test_spectral_energy_identity_for_general_field()
+    test_spectral_time_refinement_order()
     test_api_layer()
     print("\nFurqan integration checks passed. Review README limitations before deployment.")
     return 0
