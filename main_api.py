@@ -2,17 +2,17 @@
 Furqan Universal -- Commercial API Layer (The Startup Shell)
 ============================================================
 
-Exposes the verified multi-physics core (``furqan_engine``) as a deployable,
-monetisable REST service built on FastAPI + Pydantic v2.
+Exposes a local REST interface to the research engine using FastAPI and
+Pydantic v2. It is not a production-secured public service.
 
 Endpoints
 ---------
     GET  /health      -- liveness/readiness probe with engine telemetry.
     GET  /solvers     -- registry discovery (which physics plugins are live).
-    POST /simulate    -- run a symbolically-audited experiment; returns the
+    POST /simulate    -- run an experiment with plugin-residual auditing; returns the
                         full ``ExperimentReport`` as JSON.
 
-Error contract (the monetisation-grade part):
+Error contract:
     * 400  bad physics parameters (raised by solver constructors)
     * 404  unknown solver name
     * 422  request-body validation failure (Pydantic) OR a physically
@@ -29,7 +29,9 @@ import math
 import time
 from typing import Any, Dict, Optional
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from furqan_engine import (
@@ -53,12 +55,38 @@ orchestrator.register_solver("reaction_diffusion", ReactionDiffusionSolver)
 app = FastAPI(
     title="Furqan Universal API",
     description=(
-        "Domain-agnostic, symbolically-verified multi-physics simulation "
-        "platform. Every experiment is audited against exact conservation "
-        "laws compiled from SymPy before results are returned."
+        "Research API for periodic Navier-Stokes and Gray-Scott simulations. "
+        "Runs include finite-state checks and plugin-supplied numerical "
+        "residual audits; these are not formal proofs of solver correctness."
     ),
-    version="1.0.0",
+    version="1.1.0",
 )
+
+
+def _json_safe_validation_detail(value: Any) -> Any:
+    """Replace non-JSON numeric values in Pydantic error details."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else repr(value)
+    if isinstance(value, dict):
+        return {str(key): _json_safe_validation_detail(item)
+                for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe_validation_detail(item) for item in value]
+    if value is None or isinstance(value, (str, int, bool)):
+        return value
+    return str(value)
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Keep invalid NaN/Infinity inputs as a standards-compliant HTTP 422."""
+    del request  # The response does not need request-specific context.
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={"detail": _json_safe_validation_detail(exc.errors())},
+    )
 
 
 # ===========================================================================
@@ -101,7 +129,7 @@ class SimulationRequest(BaseModel):
                              description="Requested step size; the CFL "
                                          "governor may shrink it.")
     rel_tol: float = Field(DEFAULT_REL_TOL, gt=0.0, le=1.0,
-                           description="Symbolic-audit residual tolerance.")
+                           description="Plugin-supplied numerical residual tolerance.")
     max_steps: int = Field(
         MAX_EXPERIMENT_STEPS, ge=1, le=MAX_EXPERIMENT_STEPS,
         description="Hard upper bound on computational steps for this request.")
@@ -173,7 +201,7 @@ def solvers() -> dict:
 
 
 @app.post("/simulate", response_model=ExperimentReportResponse,
-          summary="Run a symbolically-audited multi-physics experiment")
+          summary="Run a plugin-residual-audited multi-physics experiment")
 def simulate(req: SimulationRequest) -> ExperimentReportResponse:
     """Execute the orchestration loop and serialise the report.
 
