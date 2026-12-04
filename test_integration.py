@@ -29,6 +29,7 @@ import math
 import sys
 
 import numpy as np
+import pytest
 
 from furqan_engine import (
     DEFAULT_REL_TOL,
@@ -48,6 +49,12 @@ def build_orchestrator() -> FurqanOrchestrator:
     assert orch.available_solvers == ["navier_stokes", "reaction_diffusion"]
     print(f"1. Orchestrator ready; registry = {orch.available_solvers} {PASS}")
     return orch
+
+
+@pytest.fixture
+def orch() -> FurqanOrchestrator:
+    """Provide a fresh solver registry to each pytest test."""
+    return build_orchestrator()
 
 
 def test_navier_stokes(orch: FurqanOrchestrator) -> None:
