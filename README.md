@@ -12,9 +12,16 @@ step, and returns a structured report.
 This is a research prototype, not a certified general-purpose PDE solver.
 The runtime audit checks plugin-provided numerical residuals; it does not
 formally prove that a solver's evaluator correctly implements its symbolic
-expression. The current collocated-grid Navier–Stokes scheme and its empirical
-stability controls are not a general stability proof. Results apply only to
-the documented equations, grids, parameters, and tests.
+expression. The current collocated-grid Navier–Stokes scheme uses different
+discrete operators for its central-difference divergence/gradient and
+five-point pressure Laplacian, so the pressure solve does not establish exact
+zero discrete divergence. The empirical stability controls are not a general
+stability proof. Results apply only to the documented equations, grids,
+parameters, and tests.
+
+The TeX/PDF report in paper/ is an earlier draft and has not yet been
+reconciled with these limitations. Its certification and production-readiness
+claims should not be treated as established results.
 
 ## Install
 

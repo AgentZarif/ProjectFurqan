@@ -1,40 +1,34 @@
 """
-Furqan Universal -- Core Engine (The IP)
-=========================================
+Furqan Universal — Core Engine
+===============================
 
-A domain-agnostic, symbolically-verified, multi-physics simulation kernel.
+Research prototype for two periodic two-dimensional model systems:
+incompressible Navier–Stokes (Taylor–Green initial data) and Gray–Scott
+reaction–diffusion.
 
-Architecture (strict Orchestrator pattern):
-    * ``PhysicsSolver``      -- abstract plug-in interface.  NOTHING in the
-                                verification layer knows about specific physics.
-    * ``NavierStokesSolver`` -- Plugin A : 2D incompressible Navier-Stokes on a
-                                periodic grid (Chorin projection method),
-                                initialised with the exact Taylor-Green vortex.
-    * ``ReactionDiffusionSolver`` -- Plugin B : 2D Gray-Scott reaction-diffusion
-                                system with explicit Euler stepping and
-                                non-negativity enforcement.
-    * ``SymbolicVerifier``   -- The Moat: compiles each solver's SymPy
-                                conservation laws with ``sympy.lambdify`` and
-                                audits every numerical state against them.
-    * ``FurqanOrchestrator`` -- lifecycle manager: registration, adaptive
-                                time-stepping with CFL stability guards,
-                                per-step auditing, and structured reporting.
+Architecture:
+    * PhysicsSolver — abstract plugin contract.
+    * NavierStokesSolver — collocated-grid Chorin projection solver.
+    * ReactionDiffusionSolver — explicit Gray–Scott solver.
+    * SymbolicVerifier — invokes plugin-supplied numerical residual
+      evaluators and records their residual norms.
+    * FurqanOrchestrator — owns lifecycle, step limits, stability checks,
+      runtime audits, and structured reports.
 
-Guarantees encoded in this module:
-    1. No hallucinated data -- verification uses exact analytical
-       Taylor-Green fields and symbolic SymPy laws only.
-    2. No numerical blowups -- adaptive time-stepping, CFL checks, and a
-       hard velocity ceiling (1e6).  Breaches raise a structured
-       ``SimulationBlowupError`` instead of crashing or silently diverging.
-    3. No monolithic mess -- solvers are plugins behind one ABC; the verifier
-       depends only on the ``PhysicsSolver`` interface.
-    4. Type safety -- every input/output crossing the module boundary is a
-       dataclass / typed structure consumable by Pydantic at the API layer.
+Verification and safety scope:
+    * Symbolic expressions are retained as declarations, but numerical
+      residuals are computed by callbacks supplied by each plugin. The engine
+      does not formally prove that a callback implements its declared
+      expression; plugin evaluators are part of the trusted computing base.
+    * Finite-state sentinels, solver-reported CFL limits, and hard step budgets
+      are defensive runtime controls. They are not mathematical proofs of
+      stability, convergence, or physical correctness.
+    * Test results support only the tested equations, parameters, grids, and
+      configurations documented by the project.
 
-Author : Furqan Universal Principal AI4Science Architect
-License: Proprietary -- prepared for patent filing.
+This is research software, not a certified general-purpose PDE solver or a
+production-secured public service.
 """
-
 from __future__ import annotations
 
 import math
@@ -96,7 +90,7 @@ def _finite_or_none(value: float) -> Optional[float]:
 # ===========================================================================
 @dataclass
 class SimulationState:
-    """Immutable snapshot of a solver at a given instant in time.
+    """Snapshot of a solver at a given instant in time.
 
     Attributes
     ----------
@@ -217,10 +211,12 @@ def build_periodic_poisson_matrix(nx: int, ny: int,
 
         L(phi) = rhs ,   phi periodic on an (nx, ny) torus.
 
-    The constant vector spans the null space and every row sums to zero.  The
-    solver pins the gauge by projecting the mean out of BOTH ``phi`` and the
-    right-hand side; no Dirichlet row is written, so the discrete projection
-    identity  div(u*) = L(phi)  remains exact after the corrector step.
+    The constant vector spans the null space and every row sums to zero.
+    The solver removes the mean from the right-hand side and fixes the
+    pressure gauge. On this collocated grid, the central-difference
+    divergence/gradient composition is not identical to the five-point
+    Laplacian, so solving this Poisson equation does not by itself prove
+    exact zero discrete divergence; the residual is measured separately.
     """
     nx = _grid_size("nx", nx, minimum=2)
     ny = _grid_size("ny", ny, minimum=2)
@@ -342,10 +338,12 @@ class NavierStokesSolver(PhysicsSolver):
 
             L' = L + e_0 e_0^T ,   rhs' = rhs - mean(rhs),  rhs'[0] -= phi_hat
 
-        is solved directly with ``spsolve``; the tiny pin residual is removed
-        by one iterative correction so that ``L phi == rhs`` holds to machine
-        precision everywhere, guaranteeing an exactly divergence-free
-        projection in the discrete sense.
+        is solved directly with ``spsolve``; one iterative correction
+        reduces the numerical residual of the five-point Poisson solve. This
+        improves the accuracy of the Poisson equation, but does not make the
+        collocated central-difference velocity correction exactly
+        divergence-free because its composed operator differs from this
+        five-point Laplacian. The remaining divergence is audited separately.
         """
         rhs_field = np.asarray(rhs_field, dtype=float)
         if rhs_field.shape != (self.ny, self.nx):
@@ -737,8 +735,13 @@ class SimulationBlowupError(RuntimeError):
 
 
 class SymbolicVerifier:
-    """Domain-agnostic auditor: compiles a solver's SymPy laws and checks the
-    live numerical state against them.  Knows ONLY the ``PhysicsSolver`` ABC.
+    """Domain-agnostic runtime auditor for plugin-supplied residual callbacks.
+
+    Symbolic expressions are retained and compiled for inspection where
+    possible. The numerical residual, however, is produced by the plugin's
+    evaluator callback. The verifier checks that callback's output against
+    the configured tolerance; it does not prove correspondence between the
+    callback and the symbolic expression.
     """
 
     def __init__(self, solver: PhysicsSolver, rel_tol: float = DEFAULT_REL_TOL):
@@ -828,9 +831,9 @@ class SymbolicVerifier:
 # ===========================================================================
 @dataclass
 class StabilityLogEntry:
-    time: float
-    dt: float
-    max_velocity: float
+    time: Optional[float]
+    dt: Optional[float]
+    max_velocity: Optional[float]
     cfl_limit_dt: Optional[float]
     action: str            # "accept" | "reduce_dt" | "halt"
 
@@ -842,14 +845,14 @@ class ExperimentReport:
     solver_name: str
     completed: bool
     halted_reason: Optional[str]
-    final_time: float
+    final_time: Optional[float]
     n_steps: int
     final_state_summary: Dict[str, Optional[float]]  # field -> max absolute value
     final_state_min_summary: Dict[str, Optional[float]] # field -> minimum value
     verification: dict                             # last verifier verdict
     verification_history_min_residual: float
     verification_history_max_residual: float
-    analytic_error: Optional[Dict[str, float]]     # field -> L-inf vs exact truth
+    analytic_error: Optional[Dict[str, Optional[float]]]  # field -> L-inf error
     stability_log: List[StabilityLogEntry] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -881,7 +884,9 @@ class FurqanOrchestrator:
 
     # ------------------------------------------------------------ registry
     def register_solver(self, name: str, solver_class: Type[PhysicsSolver]) -> None:
-        """Register a physics plugin under a unique string key."""
+        """Register a physics plugin under a unique, non-empty string key."""
+        if not isinstance(name, str) or not name.strip() or name != name.strip():
+            raise ValueError("Solver name must be a non-empty trimmed string.")
         if not issubclass(solver_class, PhysicsSolver):
             raise TypeError(f"{solver_class!r} must subclass PhysicsSolver.")
         if name in self._registry:
@@ -1002,7 +1007,9 @@ class FurqanOrchestrator:
                                 max_velocity=_peek_velocity(solver), dt_attempted=dt)
                         max_reductions -= 1
                         log.append(StabilityLogEntry(
-                            t, dt, _peek_velocity(solver), current_limit, "reduce_dt"))
+                            _finite_or_none(t), _finite_or_none(dt),
+                            _finite_or_none(_peek_velocity(solver)),
+                            _finite_or_none(current_limit), "reduce_dt"))
                         continue
 
                 # Never overshoot final time or accept a step too small to
@@ -1041,7 +1048,10 @@ class FurqanOrchestrator:
                 residuals.append(verdict["max_residual"])
                 last_verification = verdict
                 log.append(StabilityLogEntry(
-                    t, dt_eff, state.max_velocity, current_limit, "accept"))
+                    _finite_or_none(t), _finite_or_none(dt_eff),
+                    _finite_or_none(state.max_velocity),
+                    _finite_or_none(current_limit) if current_limit is not None else None,
+                    "accept"))
                 if not verdict["is_valid"]:
                     raise VerificationViolation(
                         solver=solver_name, time=t, verdict=verdict)
@@ -1050,9 +1060,9 @@ class FurqanOrchestrator:
             halted_reason = str(exc)
             state = solver.get_state()
             log.append(StabilityLogEntry(
-                float(state.time), dt, _peek_velocity(solver),
-                current_limit if current_limit is not None
-                and math.isfinite(current_limit) else None,
+                _finite_or_none(float(state.time)), _finite_or_none(dt),
+                _finite_or_none(_peek_velocity(solver)),
+                _finite_or_none(current_limit) if current_limit is not None else None,
                 "halt"))
 
         analytic_error: Optional[Dict[str, Optional[float]]] = None
@@ -1075,7 +1085,7 @@ class FurqanOrchestrator:
             solver_name=solver_name,
             completed=halted_reason is None,
             halted_reason=halted_reason,
-            final_time=float(state.time),
+            final_time=_finite_or_none(float(state.time)),
             n_steps=n_steps,
             final_state_summary=summary,
             final_state_min_summary=minimum_summary,

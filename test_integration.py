@@ -25,6 +25,7 @@ Exit code 0 + success banner  <=>  core is deployment-ready.
 
 from __future__ import annotations
 
+import json
 import math
 import sys
 
@@ -144,7 +145,7 @@ def test_blowup_guard(orch: FurqanOrchestrator) -> None:
 
         def step(self, dt: float) -> None:
             self.t += dt
-            self.u[:] = 2.0 * 1e6
+            self.u[:] = np.inf
 
         def get_symbolic_laws(self) -> dict:
             # This test isolates the blow-up sentinel; the independent
@@ -166,6 +167,8 @@ def test_blowup_guard(orch: FurqanOrchestrator) -> None:
     assert ("stability ceiling" in rep.halted_reason.lower()
             or "non-finite" in rep.halted_reason.lower()), rep.halted_reason
     assert math.isfinite(rep.final_time), "time bookkeeping corrupted"
+    # A failed run containing Infinity must still produce standards-compliant JSON.
+    json.dumps(rep.to_dict(), allow_nan=False)
 
     # Governed hostile run: the CFL governor must contain the instability.
     # Measured behaviour (nx=8, nu=1e-6): the governed loop runs to t~18.5
@@ -354,7 +357,7 @@ def main() -> int:
     test_audit_and_nonfinite_guards(orch)
     test_time_and_resource_guards(orch)
     test_api_layer()
-    print("\nFurqan Universal Core Verified. Ready for deployment.")
+    print("\nFurqan integration checks passed. Review README limitations before deployment.")
     return 0
 
 

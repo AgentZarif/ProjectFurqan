@@ -155,14 +155,14 @@ class ExperimentReportResponse(BaseModel):
     solver_name: str
     completed: bool
     halted_reason: Optional[str]
-    final_time: float
+    final_time: Optional[float]
     n_steps: int
     final_state_summary: Dict[str, Optional[float]]
     final_state_min_summary: Dict[str, Optional[float]]
     verification: Dict[str, Any]
     verification_history_min_residual: float
     verification_history_max_residual: float
-    analytic_error: Optional[Dict[str, float]]
+    analytic_error: Optional[Dict[str, Optional[float]]]
     stability_log: list
     wall_clock_seconds: float
 
