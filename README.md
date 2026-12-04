@@ -46,10 +46,18 @@ validated at the API boundary and have a hard per-run step budget to limit
 unbounded computation. Physical instability, failed residual audits, and
 exhausted step budgets are returned as HTTP 422 responses.
 
+The API has no built-in authentication, rate limiting, or job queue. Keep it
+bound to localhost or place it behind a properly secured gateway before any
+network exposure. It is not a production-hardened public API.
+
+The repository currently has no separate license file. Public repository
+visibility should not be treated as an open-source license or permission to
+reuse the code; clarify ownership and licensing before redistribution.
+
 ## Important numerical conventions
 
 - Domains are periodic and have positive finite side lengths.
-- Grid dimensions are integers of at least 8 cells per axis.
+- Grid dimensions are integers between 8 and 512 cells per axis.
 - Viscosity, feed/removal rates, diffusivities, time, and time steps must be
   finite and strictly positive.
 - `final_state_summary` contains per-field maximum absolute values.

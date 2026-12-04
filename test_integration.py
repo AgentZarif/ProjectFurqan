@@ -229,6 +229,20 @@ def test_audit_and_nonfinite_guards(orch: FurqanOrchestrator) -> None:
     else:
         raise AssertionError("NaN time step should be rejected")
 
+    try:
+        NavierStokesSolver(513, 8, 2 * math.pi, 2 * math.pi, {"nu": 0.01})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("over-limit direct-library grid should be rejected")
+
+    try:
+        NavierStokesSolver(8, 8, 1e-300, 1.0, {"nu": 0.01})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unrepresentable grid spacing should be rejected")
+
     print("5. Audit failure, non-finite fields, and invalid numeric inputs are rejected " + PASS)
 
 
@@ -314,7 +328,21 @@ def test_api_layer() -> None:
     # Bad body -> Pydantic 422 validation.
     r4 = client.post("/simulate", json={"solver_name": "bogus", "total_time": -1})
     assert r4.status_code == 422, r4.text
-    print("5e. Invalid request body -> 422 (Pydantic validation) " + PASS)
+
+    r5 = client.post("/simulate", json={
+        "solver_name": "navier_stokes",
+        "total_time": 0.1,
+        "params": {"nx": 8, "ny": 8, "nu": float("inf")},
+    })
+    assert r5.status_code == 422, r5.text
+
+    r6 = client.post("/simulate", json={
+        "solver_name": "navier_stokes",
+        "total_time": 0.1,
+        "unexpected_option": True,
+    })
+    assert r6.status_code == 422, r6.text
+    print("5e. Invalid, non-finite, and unknown request fields -> 422 " + PASS)
 
 
 def main() -> int:

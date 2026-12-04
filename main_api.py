@@ -19,8 +19,8 @@ Error contract (the monetisation-grade part):
            halted simulation (blow-up guard) -- the latter carries a
            structured ``detail`` payload with forensic diagnostics.
 
-Run locally:
-    uvicorn main_api:app --host 0.0.0.0 --port 8000
+Run locally (loopback only by default):
+    uvicorn main_api:app --host 127.0.0.1 --port 8000
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ class SolverParams(BaseModel):
     """Grid + physics parameters. Field validity is enforced here so the
     engine only ever sees numerically sane input."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     nx: int = Field(64, ge=8, le=512, description="Cells in x (periodic).")
     ny: int = Field(64, ge=8, le=512, description="Cells in y (periodic).")
@@ -91,7 +91,7 @@ class SolverParams(BaseModel):
 class SimulationRequest(BaseModel):
     """POST /simulate body."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     solver_name: str = Field(..., description="'navier_stokes' or 'reaction_diffusion'.")
     params: SolverParams = Field(default_factory=SolverParams)
@@ -233,4 +233,4 @@ def simulate(req: SimulationRequest) -> ExperimentReportResponse:
 # Convenience for local smoke tests: `python main_api.py`
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=8000)

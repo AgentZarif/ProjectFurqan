@@ -55,6 +55,7 @@ BLOWUP_VELOCITY_LIMIT: float = 1.0e6   # hard ceiling -- above this we halt.
 CFL_NUMBER_LIMIT: float = 0.5          # diffusive/advection stability target.
 DEFAULT_REL_TOL: float = 1.0e-4        # residual tolerance for symbolic audit.
 MAX_EXPERIMENT_STEPS: int = 100_000     # hard resource budget per experiment.
+MAX_GRID_DIMENSION: int = 512           # bound memory use for direct library callers.
 _INVALID_RESIDUAL: float = 1.0e300      # finite JSON-safe sentinel for invalid audits.
 
 
@@ -69,15 +70,18 @@ def _positive_finite(name: str, value: Any) -> float:
     return result
 
 
-def _grid_size(name: str, value: Any, minimum: int = 8) -> int:
-    """Validate an integral grid size without silently truncating floats."""
+def _grid_size(name: str, value: Any, minimum: int = 8,
+               maximum: int = MAX_GRID_DIMENSION) -> int:
+    """Validate an integral grid size and bound allocations for safety."""
     try:
         numeric = float(value)
     except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError(f"{name} must be an integer >= {minimum}.") from exc
+        raise ValueError(
+            f"{name} must be an integer between {minimum} and {maximum}.") from exc
     if (not math.isfinite(numeric) or not numeric.is_integer()
-            or numeric < minimum):
-        raise ValueError(f"{name} must be an integer >= {minimum}.")
+            or numeric < minimum or numeric > maximum):
+        raise ValueError(
+            f"{name} must be an integer between {minimum} and {maximum}.")
     return int(numeric)
 
 
@@ -223,7 +227,13 @@ def build_periodic_poisson_matrix(nx: int, ny: int,
     hx = _positive_finite("hx", hx)
     hy = _positive_finite("hy", hy)
     n = nx * ny
-    wx, wy = 1.0 / hx**2, 1.0 / hy**2
+    try:
+        wx, wy = 1.0 / (hx * hx), 1.0 / (hy * hy)
+    except (OverflowError, ZeroDivisionError) as exc:
+        raise ValueError("Grid spacing is outside the supported numeric range.") from exc
+    if (not math.isfinite(wx) or not math.isfinite(wy)
+            or wx <= 0.0 or wy <= 0.0):
+        raise ValueError("Grid spacing is outside the supported numeric range.")
     j, i = np.divmod(np.arange(n), nx)             # flattened torus indices
     k = j * nx + i
     east = j * nx + (i + 1) % nx
@@ -1093,5 +1103,5 @@ __all__ = [
     "SymbolicVerifier", "FurqanOrchestrator", "ExperimentReport",
     "SimulationBlowupError", "VerificationViolation", "StabilityLogEntry",
     "BLOWUP_VELOCITY_LIMIT", "CFL_NUMBER_LIMIT", "DEFAULT_REL_TOL",
-    "MAX_EXPERIMENT_STEPS",
+    "MAX_EXPERIMENT_STEPS", "MAX_GRID_DIMENSION",
 ]
