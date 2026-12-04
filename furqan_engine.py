@@ -263,7 +263,11 @@ class NavierStokesSolver(PhysicsSolver):
         self.y = np.arange(self.ny) * self.hy
         self.X, self.Y = np.meshgrid(self.x, self.y)
         self.kx0, self.ky0 = 2.0 * math.pi / self.Lx, 2.0 * math.pi / self.Ly
-        self.eigenvalue = self.kx0**2 + self.ky0**2
+        if not math.isfinite(self.kx0) or not math.isfinite(self.ky0):
+            raise ValueError("Domain lengths produce unrepresentable spectral wavenumbers.")
+        # Multiplication (rather than Python's ** operator) yields inf on
+        # overflow, which is caught by the finite check below.
+        self.eigenvalue = self.kx0 * self.kx0 + self.ky0 * self.ky0
         if not math.isfinite(self.eigenvalue):
             raise ValueError("Domain lengths produce unrepresentable spectral wavenumbers.")
         self.amplitude = 1.0

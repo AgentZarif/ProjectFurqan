@@ -236,8 +236,8 @@ def test_audit_and_nonfinite_guards(orch: FurqanOrchestrator) -> None:
 def test_time_and_resource_guards(orch: FurqanOrchestrator) -> None:
     """Tiny positive times work; runaway work is bounded by a step budget."""
     tiny = orch.run_experiment(
-        "reaction_diffusion",
-        {"nx": 8, "ny": 8, "Lx": 1.0, "Ly": 1.0},
+        "navier_stokes",
+        {"nx": 8, "ny": 8},
         total_time=1e-13, target_dt=1e-13)
     assert tiny.completed
     assert abs(tiny.final_time - 1e-13) < 1e-25
