@@ -194,6 +194,22 @@ def test_audit_and_nonfinite_guards(orch: FurqanOrchestrator) -> None:
     assert not failed.verification["is_valid"]
     assert "symbolic verification failed" in failed.halted_reason.lower()
 
+    class _EmptyAuditNS(NavierStokesSolver):
+        def get_symbolic_laws(self) -> dict:
+            laws = super().get_symbolic_laws()
+            first_law = next(iter(laws))
+            laws[first_law]["evaluator"] = lambda state: np.array([])
+            return laws
+
+    empty_orch = FurqanOrchestrator()
+    empty_orch.register_solver("empty_audit", _EmptyAuditNS)
+    empty = empty_orch.run_experiment(
+        "empty_audit", {"nx": 8, "ny": 8, "nu": 0.01},
+        total_time=0.01, target_dt=1e-3)
+    assert not empty.completed, "an empty residual array passed verification"
+    assert not empty.verification["is_valid"]
+    assert "empty array" in empty.verification["details"][0]["error"]
+
     ns = NavierStokesSolver(16, 16, 2 * math.pi, 2 * math.pi, {"nu": 0.01})
     ns.p[0, 0] = np.nan
     assert not ns.get_state().is_stable, "NaN pressure escaped the NS sentinel"

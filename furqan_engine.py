@@ -685,7 +685,8 @@ class SymbolicVerifier:
             try:
                 residual_field = np.asarray(evaluator(state), dtype=float)
                 if residual_field.size == 0:
-                    inf_norm = 0.0
+                    inf_norm = _INVALID_RESIDUAL
+                    error_message = "residual evaluator returned an empty array"
                 elif not np.all(np.isfinite(residual_field)):
                     inf_norm = _INVALID_RESIDUAL
                     error_message = "residual contains non-finite values"
