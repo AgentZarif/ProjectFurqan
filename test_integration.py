@@ -304,6 +304,48 @@ def test_gray_scott_positivity_and_time_refinement() -> None:
     print(f"8. Gray-Scott positivity and Euler time refinement ratio={ratio:.3f} " + PASS)
 
 
+def test_spectral_energy_identity_for_general_field() -> None:
+    """The dealiased skew form has the correct semi-discrete energy balance."""
+    solver = NavierStokesSolver(32, 32, 2.0 * math.pi, 2.0 * math.pi, {"nu": 0.05})
+    rng = np.random.default_rng(20261204)
+    raw_u = rng.standard_normal((solver.ny, solver.nx))
+    raw_v = rng.standard_normal((solver.ny, solver.nx))
+    u_hat, v_hat = solver._project_velocity(np.fft.fft2(raw_u), np.fft.fft2(raw_v))
+    solver._u_hat, solver._v_hat = u_hat, v_hat
+    solver.u, solver.v = np.fft.ifft2(u_hat).real, np.fft.ifft2(v_hat).real
+
+    rhs_u_hat, rhs_v_hat = solver._rhs_hat(u_hat, v_hat)
+    rhs_u, rhs_v = np.fft.ifft2(rhs_u_hat).real, np.fft.ifft2(rhs_v_hat).real
+    energy_derivative = float(np.sum(solver.u * rhs_u + solver.v * rhs_v)
+                              * solver.hx * solver.hy)
+    dissipation = solver.viscous_dissipation()
+    assert abs(energy_derivative + dissipation) < 2e-10 * max(1.0, dissipation)
+    assert np.max(np.abs(solver._divergence(solver.u, solver.v))) < 1e-10
+    print(f"9. General dealiased spectral field energy identity (dE/dt + D={energy_derivative + dissipation:.2e}) " + PASS)
+
+
+def test_spectral_time_refinement_order() -> None:
+    """SSPRK(3,3) should show third-order convergence on the exact mode."""
+    def error_at_step(max_step: float) -> float:
+        solver = NavierStokesSolver(
+            16, 16, 2.0 * math.pi, 2.0 * math.pi, {"nu": 0.1})
+        final_time = 0.4
+        count = round(final_time / max_step)
+        for _ in range(count):
+            solver.step(min(max_step, solver.cfl_time_step()))
+        reference = solver.analytic_reference()
+        return max(
+            float(np.max(np.abs(solver.u - reference["u"]))),
+            float(np.max(np.abs(solver.v - reference["v"]))))
+
+    coarse = error_at_step(0.08)
+    fine = error_at_step(0.04)
+    ratio = coarse / fine
+    assert coarse > fine > 0.0
+    assert 5.0 < ratio < 11.0, f"expected approximately 3rd order, got ratio {ratio:.3f}"
+    print(f"10. SSPRK(3,3) temporal refinement ratio={ratio:.3f} " + PASS)
+
+
 def test_api_layer() -> None:
     """Step 5: FastAPI contract smoke test (no network sockets needed)."""
     try:
@@ -395,6 +437,8 @@ def main() -> int:
     test_time_and_resource_guards(orch)
     test_spectral_projection_and_exact_pressure()
     test_gray_scott_positivity_and_time_refinement()
+    test_spectral_energy_identity_for_general_field()
+    test_spectral_time_refinement_order()
     test_api_layer()
     print("\nFurqan integration checks passed. Review README limitations before deployment.")
     return 0

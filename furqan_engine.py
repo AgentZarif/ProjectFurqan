@@ -287,8 +287,11 @@ class NavierStokesSolver(PhysicsSolver):
         mode_x = np.fft.fftfreq(self.nx) * self.nx
         mode_y = np.fft.fftfreq(self.ny) * self.ny
         mx, my = np.meshgrid(mode_x, mode_y)
-        self._dealias = ((np.abs(mx) <= self.nx // 3)
-                         & (np.abs(my) <= self.ny // 3))
+        # Strictly below N/3 prevents quadratic products at the cutoff from
+        # wrapping exactly onto an opposite retained mode when N is divisible
+        # by three (the usual 2/3 anti-aliasing condition).
+        self._dealias = ((np.abs(mx) < self.nx / 3.0)
+                         & (np.abs(my) < self.ny / 3.0))
         self._nonzero = self.K2 > 0.0
         if not np.any(self._dealias & self._nonzero):
             raise ValueError("Grid is too small to retain non-constant spectral modes.")
