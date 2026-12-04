@@ -150,9 +150,17 @@ def test_blowup_guard(orch: FurqanOrchestrator) -> None:
     assert blew_up, "sentinel never tripped on forced advection blow-up"
 
     class _UngovernedNS(NavierStokesSolver):
-        """Test double: no CFL protection -- reproduces worst-case misuse."""
+        """Test double: no CFL protection and a passing audit to isolate the sentinel."""
         def cfl_time_step(self):
             return float("inf")
+
+        def get_symbolic_laws(self) -> dict:
+            # This test isolates the blow-up sentinel; the independent
+            # mass-conservation tests cover the real numerical residual.
+            laws = super().get_symbolic_laws()
+            for law in laws.values():
+                law["evaluator"] = lambda state: np.zeros_like(state.fields["u"])
+            return laws
 
     probe_orch = FurqanOrchestrator()
     probe_orch.register_solver("ungoverned_ns", _UngovernedNS)
