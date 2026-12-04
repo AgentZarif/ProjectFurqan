@@ -264,6 +264,8 @@ class NavierStokesSolver(PhysicsSolver):
         self.X, self.Y = np.meshgrid(self.x, self.y)
         self.kx0, self.ky0 = 2.0 * math.pi / self.Lx, 2.0 * math.pi / self.Ly
         self.eigenvalue = self.kx0**2 + self.ky0**2
+        if not math.isfinite(self.eigenvalue):
+            raise ValueError("Domain lengths produce unrepresentable spectral wavenumbers.")
         self.amplitude = 1.0
         self.psi0 = (self.amplitude * np.sin(self.kx0 * self.X)
                      * np.sin(self.ky0 * self.Y))
@@ -276,6 +278,8 @@ class NavierStokesSolver(PhysicsSolver):
         ky = 2.0 * math.pi * np.fft.fftfreq(self.ny, d=self.hy)
         self.KX, self.KY = np.meshgrid(kx, ky)
         self.K2 = self.KX**2 + self.KY**2
+        if not np.all(np.isfinite(self.K2)):
+            raise ValueError("Domain lengths produce unrepresentable spectral wavenumbers.")
         mode_x = np.fft.fftfreq(self.nx) * self.nx
         mode_y = np.fft.fftfreq(self.ny) * self.ny
         mx, my = np.meshgrid(mode_x, mode_y)
