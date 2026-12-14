@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use or reference Furqan, please cite the repository version used."
+type: software
+title: "Furqan Universal"
+authors:
+  - family-names: Zarif
+    given-names: Hasanul H.
+repository-code: "https://github.com/AgentZarif/ProjectFurqan"
+license: MIT
+keywords:
+  - numerical methods
+  - computational fluid dynamics
+  - reaction-diffusion
+  - scientific computing
+abstract: >-
+  A Python research prototype for periodic two-dimensional incompressible
+  Navier-Stokes and Gray-Scott reaction-diffusion model systems. It is not a
+  certified general-purpose PDE solver.
