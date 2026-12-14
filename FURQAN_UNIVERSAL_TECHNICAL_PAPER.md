@@ -1,3 +1,8 @@
+> **Status correction — this document is an unreconciled historical draft, not a current technical specification.**  
+> The project README is the authoritative current description. Furqan is a research prototype for the two documented model systems, not a production-grade or domain-agnostic multi-physics platform. The implementation does not establish a general numerical-stability proof, and the runtime residual audit is not a formal proof that each solver correctly implements its symbolic model. The current collocated-grid Navier–Stokes operators do not establish exact zero discrete divergence. The claims below about “provable numerical stability guarantees,” production readiness, and a “patent-pending architecture” are not established project claims and must not be relied on or repeated. This file is retained for historical provenance pending a complete technical revision.
+
+---
+
 # Furqan Universal: A Domain-Agnostic, Symbolically-Verified Multi-Physics Simulation Platform with Provable Numerical Stability Guarantees
 
 **Technical Paper / White Paper**
